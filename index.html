@@ -79,8 +79,19 @@ main{flex:1;overflow:auto;padding:20px 28px 60px;min-width:0}
 .scale select{padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--input);max-width:260px}
 .scale .factor{color:var(--muted)}
 table{border-collapse:collapse;width:100%}
-th{font-size:calc(11px*var(--ts,1));text-transform:uppercase;letter-spacing:.6px;color:var(--muted);text-align:left;font-weight:600;padding:4px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3;background:var(--panel);box-shadow:0 1px 0 var(--line)}
+th{font-size:calc(11px*var(--ts,1));text-transform:uppercase;letter-spacing:.6px;color:var(--title);text-align:left;font-weight:700;padding:5px 8px;border-bottom:2px solid var(--accent);position:sticky;top:0;z-index:3;background:var(--accent-soft);box-shadow:0 3px 5px rgba(0,0,0,.16)}
 .tscroll{overflow:auto;max-height:72vh}
+.saltline .wl2{display:block;margin-top:2px}
+.sigwarn{display:inline-block;margin-top:4px;padding:3px 9px;border-radius:6px;background:#fff1cf;border:1px solid #e0a800;color:#7a4d00;font-size:calc(12.5px*var(--ts,1));font-weight:600;text-align:left}
+td.tk,th.tk{width:34px;text-align:center}
+td.tk input[type=checkbox],label.stp input[type=checkbox]{width:20px;height:20px;padding:0;margin:0;flex:none;cursor:pointer}
+tr.done td{color:var(--muted)}tr.done td:not(.tk){text-decoration:line-through}
+li.done .stt{color:var(--muted);text-decoration:line-through}
+label.stp{display:flex;gap:9px;align-items:flex-start;cursor:pointer}
+.stts{color:var(--muted);font-size:.85em;margin-left:8px;white-space:nowrap}
+.mk-old{border-top:1px solid var(--line);padding:6px 0}.mk-old summary{cursor:pointer}
+.mk-old .nt{margin:6px 0}.mk-form textarea{width:100%}
+
 td{padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 tr.grp td{background:color-mix(in srgb,var(--cat) var(--tint),transparent);font-weight:700;font-size:calc(13px*var(--ts,1));color:var(--cat);padding:3px 8px}
@@ -254,7 +265,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.25.0';
+const VERSION = '3.26.0';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -262,7 +273,7 @@ const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Erro
  async get(p){await this._w();return JSON.parse(localStorage.getItem('sim:f:'+p)).t},
  async put(p,t){await this._w();const m=Date.now();localStorage.setItem('sim:f:'+p,JSON.stringify({t,m}));return m},
  async del(p){await this._w();localStorage.removeItem('sim:f:'+p)}};
-const GoogleDrive=(()=>{const SC='https://www.googleapis.com/auth/drive.file',API='https://www.googleapis.com/drive/v3',UP='https://www.googleapis.com/upload/drive/v3',ROOT='Recipe Book Data',SUB=['recipes','notes','reference'];
+const GoogleDrive=(()=>{const SC='https://www.googleapis.com/auth/drive.file',API='https://www.googleapis.com/drive/v3',UP='https://www.googleapis.com/upload/drive/v3',ROOT='Recipe Book Data',SUB=['recipes','notes','reference','makes'];
  let tok=null,exp=0,tc=null,ids=null,pend=null,ready=null,fid={};
  let tokR=null,expR=0,tcR=null,pendR=null,ffid=null;const SCR='https://www.googleapis.com/auth/drive.readonly';
  async function tokenR(){if(tokR&&Date.now()<expR)return tokR;if(pendR)return pendR.p;await load();
@@ -450,6 +461,7 @@ function normRecipe(r) {
   if (r.salt_basis !== 'total') r.salt_basis = 'meat';
   if (r.collection !== 'sausage') r.salt_class = 'none';
   r.ref = r.ref || ''; r.notes = r.notes || ''; r.method = r.method || ''; r.favorite = !!r.favorite;
+  r.cured = !!r.cured; r.cured_pct = (r.cured_pct != null && isFinite(+r.cured_pct) && +r.cured_pct > 0 && +r.cured_pct <= 100) ? +r.cured_pct : 70;
   const out = [];
   for (const i0 of (r.ingredients || [])) {
     const i = {
@@ -1280,14 +1292,29 @@ function subRecipe(r) {   // a copy of the recipe with the swap applied; the sav
   if (add.length) v.ingredients.splice(p.src[0].ix + 1, 0, ...add);
   return v;
 }
+
+const subSpan = a => { a = a.filter(Boolean); return a.length ? '<span class="sub">' + a.join(' · ') + '</span>' : ''; };
+/* Ingredient lines with no usable weight that would matter to the salt or fat figure (meat, salt, fatty or salty ingredients). */
+function sigMissing(an) {
+  return an.missing.filter(i => { const sw = isSaltWord(i.name); return sw || i.kind === 'meat' || ingFat(i).fr >= 0.1 || ingSaltFrac(i, sw) >= 0.05; });
+}
+function drawTotals(r, f) {
+  const el = $('#wtline'); if (!el) return;
+  const an = saltAnalysis(r, f);
+  if (!(an.total > 0)) { el.innerHTML = ''; return; }
+  const gs = x => Math.round(x).toLocaleString('en-GB') + ' g', sig = sigMissing(an);
+  let h = '<span class="tot"><b>Total Weight ' + gs(an.total) + '</b></span>';
+  if (r.cured) { const p = r.cured_pct > 0 ? r.cured_pct : 70; h += '<span class="wl2"><span class="tot"><b>Cured Weight ' + gs(an.total * p / 100) + '</b></span> <span class="rng">(' + fmtNum(p, 0) + '% of total weight)</span></span>'; }
+  if (sig.length) h += '<span class="sigwarn">⚠ Not counted (no weight): ' + esc(sig.slice(0, 6).map(i => i.name).join('; ')) + (sig.length > 6 ? '; …' : '') + ' · salt and fat figures may be off</span>';
+  el.innerHTML = h;
+}
 function drawSaltOther(r, f) {
   const el = $('#saltline'), box = $('#saltan'); if (!el || !box) return;
   const an = saltAnalysis(r, f), tab = collOf(r), t = otherTargets(tab), s = saltStatusOther(an, tab);
   if (an.pct == null) { el.innerHTML = '<span class="rng">Salt - add weights to the ingredients to work it out</span>'; box.innerHTML = '<p class="muted">None of the ingredients has a weight Recipe Book can use (grams, ml, oz, lb, spoons, or items listed in Settings → Ingredient norms).</p>'; return; }
   const p = r2(an.pct), cls = s === 'high' ? 'bad' : s === 'low' ? 'good' : 'warn', word = { high: 'high', low: 'low', med: 'medium', unk: 'low so far' }[s];
-  const part = an.counted < an.lines ? an.counted + ' of ' + an.lines + ' ingredient lines counted' : 'all ' + an.lines + ' ingredient lines counted';
-  const serve = an.serves ? ' · ' + fmtNum(r2(an.salt / an.serves), 2) + ' g salt per serving (serves ' + an.serves + ')' : '';
-  el.innerHTML = '<span class="tot ' + cls + '"><b>Salt ' + fmtNum(p, 2) + '%</b></span> <span class="rng">- ' + word + ' (low ≤ ' + t.low + ', high > ' + t.high + ' g per 100 g)</span><span class="sub">' + part + serve + (an.saltUnknown ? ' · salt with no amount (to taste) is not counted, so the real figure is higher' : '') + (an.counted / Math.max(an.lines, 1) < 0.6 ? ' · approximate: uncounted ingredients would lower this' : '') + '</span>';
+  const serve = an.serves ? fmtNum(r2(an.salt / an.serves), 2) + ' g salt per serving (serves ' + an.serves + ')' : '';
+  el.innerHTML = '<span class="tot ' + cls + '"><b>Salt ' + fmtNum(p, 2) + '%</b></span> <span class="rng">- ' + word + ' (low ≤ ' + t.low + ', high > ' + t.high + ' g per 100 g)</span>' + subSpan([serve, an.saltUnknown ? 'salt with no amount (to taste) is not counted, so the real figure is higher' : '']);
   const top = an.rows.filter(x => x.salt > 0).sort((a, b) => b.salt - a.salt);
   box.innerHTML = '<table><thead><tr><th>Ingredient</th><th class="num">Weight (g)</th><th class="num">Salt %</th><th class="num">Salt (g)</th><th class="num">Share</th></tr></thead><tbody>' +
     (top.length ? top.map(x => '<tr><td>' + esc(x.name) + (x.own ? ' <span class="muted">(your figure)</span>' : '') + '</td><td class="num">' + fmtNum(r1(x.g), 1) + '</td><td class="num">' + fmtNum(r2(x.fr * 100), 2) + '</td><td class="num">' + fmtNum(r2(x.salt), 2) + '</td><td class="num">' + Math.round(x.salt / an.salt * 100) + '%</td></tr>').join('') : '<tr><td colspan="5" class="muted">None of the counted ingredients is known to contain salt.</td></tr>') +
@@ -1300,9 +1327,8 @@ function drawFat(r, f) {
   const an = saltAnalysis(r, f), tab = collOf(r), t = fatTargets(tab), s = fatStatus(an.fatPct, tab);
   if (an.fatPct == null) { el.innerHTML = '<span class="rng">Fat - add weights to the ingredients to work it out</span>'; box.innerHTML = '<p class="muted">None of the ingredients has a weight Recipe Book can use.</p>'; return; }
   const cls = s === 'high' ? 'bad' : s === 'low' ? 'good' : 'warn', word = { high: 'high', low: 'low', med: 'medium' }[s];
-  const part = an.counted < an.lines ? an.counted + ' of ' + an.lines + ' ingredient lines counted' : 'all ' + an.lines + ' ingredient lines counted';
-  const serve = an.serves ? ' · ' + fmtNum(r1(an.fat / an.serves), 1) + ' g fat per serving (serves ' + an.serves + ')' : '';
-  el.innerHTML = '<span class="tot ' + cls + '"><b>Fat ' + fmtNum(r1(an.fatPct), 1) + '%</b></span> <span class="rng">- ' + word + ' (low ≤ ' + t.low + ', high > ' + t.high + ' g per 100 g) · total fat ' + fmtNum(r1(an.fat), 1) + ' g in ' + fmtNum(r1(an.total), 1) + ' g</span><span class="sub">' + part + serve + (an.counted / Math.max(an.lines, 1) < 0.6 ? ' · approximate: uncounted ingredients would lower this' : '') + '</span>';
+  const serve = an.serves ? fmtNum(r1(an.fat / an.serves), 1) + ' g fat per serving (serves ' + an.serves + ')' : '';
+  el.innerHTML = '<span class="tot ' + cls + '"><b>Fat ' + fmtNum(r1(an.fatPct), 1) + '%</b></span> <span class="rng">- ' + word + ' (low ≤ ' + t.low + ', high > ' + t.high + ' g per 100 g) · total fat ' + fmtNum(r1(an.fat), 1) + ' g</span>' + subSpan([serve]);
   const top = an.fatRows.filter(x => x.fat > 0).sort((a, b) => b.fat - a.fat);
   const names = Array.from(new Set(an.fatAssumed));
   box.innerHTML = '<table><thead><tr><th>Ingredient</th><th class="num">Weight (g)</th><th class="num">Fat %</th><th class="num">Fat (g)</th><th class="num">Share</th></tr></thead><tbody>' +
@@ -1406,13 +1432,18 @@ function rich(text) {
   if (code !== null) out += '<pre>' + esc(code.join('\n')) + '</pre>';
   flushP(); flushL(); return out;
 }
-function steps(text) {
+function steps(text, run) {
   const l = (text || '').split('\n').map(x => x.trim()).filter(Boolean);
   if (!l.length) return '';
-  const li = x => '<li>' + esc(x).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>') + '</li>';
+  const lk = x => esc(x).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+  const li = (x, n) => {
+    if (!run) return '<li>' + lk(x) + '</li>';
+    const t = run.st && run.st[n];
+    return '<li class="' + (t ? 'done' : '') + '"><label class="stp"><input type="checkbox" data-sk="' + n + '"' + (t ? ' checked' : '') + '><span><span class="stt">' + lk(x) + '</span><span class="stts">' + (t ? '✓ ' + fmtHM(t) : '') + '</span></span></label></li>';
+  };
   let out = '', cur = [], n = 0;
   const flush = () => { if (cur.length) { out += '<ol start="' + (n - cur.length + 1) + '">' + cur.join('') + '</ol>'; cur = []; } };
-  l.forEach(x => { if (x.startsWith('## ')) { flush(); out += '<h3 class="stephead">' + esc(x.slice(3)) + '</h3>'; } else { cur.push(li(x)); n++; } });
+  l.forEach(x => { if (x.startsWith('## ')) { flush(); out += '<h3 class="stephead">' + esc(x.slice(3)) + '</h3>'; } else { cur.push(li(x, n)); n++; } });
   flush(); return out;
 }
 const CAT_COLOURS = { 'Fresh sausage': '#2e8b57', 'Smoked / cooked sausage': '#d2561f', 'Dry / fermented sausage': '#8e44ad',
@@ -1559,6 +1590,97 @@ function renderNoteList() {
   $('#list').innerHTML = h || '<div class="empty">No notes match.</div>';
 }
 
+
+/* ====================== make log: tick off a make, save the result with notes (like Cheese Book) ====================== */
+const runPath = rid => 'makes/run-' + rid + '.json';
+const getRun = rid => Store.get(runPath(rid)) || null;
+const fmtHM = t => { const d = new Date(t); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
+const fmtDT = t => { const d = new Date(t); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + fmtHM(t); };
+const madeList = rid => Store.keys('makes/').filter(p => p.endsWith('.json') && !/^makes\/run-/.test(p)).map(p => Store.get(p)).filter(h => h && h.rid === rid).sort((a, b) => b.start - a.start);
+const methodSteps = r => (r.method || '').split('\n').map(x => x.trim()).filter(x => x && !x.startsWith('## '));
+function ingKeys(r) { const seen = {}; return r.ingredients.map(i => i.name + '#' + (seen[i.name] = (seen[i.name] || 0) + 1)); }
+function tickRun(rid, kind, key, on) {
+  const run = getRun(rid); if (!run) return;
+  const bag = kind === 'ing' ? run.ing : run.st;
+  if (on) bag[key] = kind === 'ing' ? 1 : Date.now(); else delete bag[key];
+  Store.put(runPath(rid), run);
+}
+function drawMakeBar(r) {
+  const el = $('#mk-bar'), run = getRun(r.id); if (!el || !run) return;
+  const ni = r.ingredients.length, di = Object.keys(run.ing).length, ns = methodSteps(r).length, ds = Object.keys(run.st).length;
+  el.innerHTML = '<b>Make in progress</b><span>started ' + fmtHM(run.start) + '</span><span>ingredients ' + di + ' / ' + ni + '</span><span>steps ' + ds + ' / ' + ns + '</span><button class="btn small primary" id="mk-jump" type="button">Save this make…</button>';
+  $('#mk-jump').onclick = () => { const c = $('#mk-card'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+}
+function makeCardHTML(r, run) {
+  const L = madeList(r.id), fld = (l, v) => v && String(v).trim() ? '<p class="nt"><b>' + l + '</b><br>' + esc(v).replace(/\n/g, '<br>') + '</p>' : '';
+  let h = '<div class="card noprint" id="mk-card"><h2>Make log</h2>';
+  if (!run) h += '<p><button class="btn primary" id="mk-start" type="button">☑ Start a make</button> <span class="muted">Tick off the ingredients and method steps as you go, then save the result and your notes. Each make is kept in Drive, so it works from the PC and the tablet.</span></p>';
+  const les = L.filter(x => String(x.imp || '').trim() || String(x.mist || '').trim());
+  if (les.length) h += '<details class="mk-old" open><summary><b>Lessons from earlier makes</b> <span class="muted">(' + les.length + ' with improvements or mistakes noted)</span></summary>' + les.map(x => '<div class="nt"><b>' + esc(fmtDT(x.start)) + '</b>' + fld('Improvements', x.imp) + fld('Mistakes', x.mist) + '</div>').join('') + '</details>';
+  if (run) {
+    const f = run.fin || {}, inp = (l, k, a) => '<label class="f">' + l + '<input data-ff="' + k + '" ' + (a || '') + ' value="' + esc(f[k] || '') + '"></label>', ta = (l, k) => '<label class="f">' + l + '<textarea rows="2" data-ff="' + k + '">' + esc(f[k] || '') + '</textarea></label>';
+    h += '<div class="mk-form"><h3 style="margin:10px 0 4px">Save this make</h3><p class="help">Started ' + esc(fmtDT(run.start)) + '. Tick the ingredients and steps above as you go; fill this in when you are done.</p>'
+      + '<div class="form-grid">' + inp('Result (out of 10)', 'score', 'type="number" min="0" max="10" step="0.5"') + inp('Actual weight made (g)', 'weight', 'inputmode="decimal"') + '</div>'
+      + ta('Observations', 'obs') + ta('Mistakes', 'mist') + ta('Improvements', 'imp') + ta('Notes', 'notes')
+      + '<p><button class="btn primary" id="mk-save" type="button">Save make</button> <button class="btn" id="mk-cancel" type="button">Cancel make</button></p></div>';
+  }
+  if (L.length) h += '<h3 style="margin:12px 0 2px">Earlier makes (' + L.length + ')</h3>' + L.map((x, i) => '<details class="mk-old"><summary><b>' + esc(fmtDT(x.start)) + '</b>' + (x.score !== '' && x.score != null ? ' · ' + esc(x.score) + '/10' : '') + (x.weight ? ' · ' + esc(x.weight) + ' g made' : '') + (x.total ? ' <span class="muted">(batch ≈ ' + Math.round(x.total) + ' g)</span>' : '') + '</summary>'
+    + fld('Observations', x.obs) + fld('Mistakes', x.mist) + fld('Improvements', x.imp) + fld('Notes', x.notes)
+    + '<p><button class="btn small" data-mrep="' + i + '" type="button">Report</button> <button class="btn small danger" data-mdel="' + i + '" type="button">Delete</button></p></details>').join('');
+  else if (!run) h += '<p class="muted">No makes saved yet.</p>';
+  return h + '</div>';
+}
+function makeReportHtml(h) {
+  const e = x => esc(x == null ? '' : String(x)), fl = (l, v) => v && String(v).trim() ? '<h3>' + l + '</h3><p>' + e(v).replace(/\n/g, '<br>') + '</p>' : '';
+  const ing = (h.ings || []).map(i => '<tr><td>' + (i.done ? '✓' : '') + '</td><td>' + e(i.name) + '</td><td>' + (i.amount == null ? '' : e(fmtNum(i.amount))) + '</td><td>' + e(i.unit) + '</td></tr>').join('');
+  const st = (h.steps || []).map((x, n) => '<tr><td>' + (n + 1) + '</td><td>' + e(x.t) + '</td><td>' + (x.done ? fmtHM(x.done) : '') + '</td></tr>').join('');
+  return '<!doctype html><meta charset="utf-8"><title>' + e(fmtDT(h.start) + ' ' + h.name) + '</title><style>body{font:14px system-ui;margin:24px;color:#222}table{border-collapse:collapse;margin:6px 0}td,th{border:1px solid #bbb;padding:4px 7px;text-align:left}</style>'
+    + '<h1>' + e(h.name) + ', ' + e(fmtDT(h.start)) + '</h1><p>Scaled × ' + e(fmtNum(h.f, 3)) + (h.total ? ' · batch ≈ ' + Math.round(h.total) + ' g' : '') + (h.sub ? ' · pork loin + back fat instead of shoulder / belly' : '') + (h.weight ? ' · actual weight made ' + e(h.weight) + ' g' : '') + (h.score !== '' && h.score != null ? ' · result ' + e(h.score) + '/10' : '') + '</p>'
+    + '<h3>Ingredients</h3><table><tr><th></th><th>Ingredient</th><th>Amount</th><th>Unit</th></tr>' + ing + '</table>'
+    + (st ? '<h3>Method</h3><table><tr><th></th><th>Step</th><th>Done at</th></tr>' + st + '</table>' : '')
+    + fl('Observations', h.obs) + fl('Mistakes', h.mist) + fl('Improvements', h.imp) + fl('Notes', h.notes);
+}
+function bindMake(r0, r, run) {
+  if (run) drawMakeBar(r);
+  const mc = $('#method-card');
+  if (mc) mc.onchange = e => {
+    const c = e.target.closest('[data-sk]'); if (!c) return;
+    tickRun(r0.id, 'st', c.dataset.sk, c.checked);
+    const li = c.closest('li'); li.classList.toggle('done', c.checked);
+    const ts = li.querySelector('.stts'), rn = getRun(r0.id);
+    ts.textContent = c.checked && rn && rn.st[c.dataset.sk] ? '✓ ' + fmtHM(rn.st[c.dataset.sk]) : '';
+    drawMakeBar(r);
+  };
+  const card = $('#mk-card'); if (!card) return;
+  card.onchange = e => { const t = e.target.closest('[data-ff]'), rn = getRun(r0.id); if (!t || !rn) return; rn.fin = rn.fin || {}; rn.fin[t.dataset.ff] = t.value; Store.put(runPath(r0.id), rn); };
+  card.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'mk-start') { Store.put(runPath(r0.id), { id: Date.now(), rid: r0.id, name: r0.name, start: Date.now(), ing: {}, st: {}, fin: { score: '', weight: '', obs: '', mist: '', imp: '', notes: '' } }); return renderRecipe(); }
+    if (b.id === 'mk-cancel') { if (await confirmBox('<h3>Cancel this make?</h3><p>The ticks and anything you typed for this make are discarded.</p>', 'Cancel make', true)) { Store.del(runPath(r0.id)); renderRecipe(); } return; }
+    if (b.id === 'mk-save') {
+      const rn = getRun(r0.id); if (!rn) return;
+      const sc = scaleState[r0.id], useSub = !!(sc && sc.sub && canSub(r0)), rr = useSub ? subRecipe(r0) : r0, f = factorOf(rr), an = saltAnalysis(rr, f), keys = ingKeys(rr), fin = rn.fin || {};
+      const rec = {
+        id: rn.id, rid: r0.id, name: r0.name, start: rn.start, finished: Date.now(), f, total: Math.round(an.total * 10) / 10, sub: useSub,
+        ings: rr.ingredients.map((i, k) => ({ grp: i.grp || '', name: i.name, amount: i.amount == null ? null : Math.round(i.amount * f * 1000) / 1000, unit: i.unit || '', done: !!rn.ing[keys[k]] })),
+        steps: methodSteps(rr).map((t, n) => ({ t, done: rn.st[n] || null })),
+        score: fin.score || '', weight: fin.weight || '', obs: fin.obs || '', mist: fin.mist || '', imp: fin.imp || '', notes: fin.notes || ''
+      };
+      const nm = fmtDT(rec.start).replace(':', '') + ' ' + String(r0.name).replace(/[\\/:*?"<>|]/g, '-').slice(0, 60);
+      Store.put('makes/' + nm + '.json', rec); Store.put('makes/' + nm + '.html', makeReportHtml(rec)); Store.del(runPath(r0.id));
+      toast('Make saved'); return renderRecipe();
+    }
+    const L = madeList(r0.id);
+    if (b.dataset.mrep != null) { const x = L[+b.dataset.mrep]; if (!x) return; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([makeReportHtml(x)], { type: 'text/html' })); a.download = fmtDT(x.start).replace(':', '') + ' ' + x.name + '.html'; a.click(); return; }
+    if (b.dataset.mdel != null) {
+      const x = L[+b.dataset.mdel]; if (!x) return;
+      if (!(await confirmBox('<h3>Delete this make?</h3><p>The make of ' + esc(fmtDT(x.start)) + ' and its report are removed from Drive.</p>', 'Delete', true))) return;
+      Store.keys('makes/').filter(p => p.endsWith('.json') && !/^makes\/run-/.test(p)).forEach(p => { const v = Store.get(p); if (v && v.id === x.id) { Store.del(p); Store.del(p.replace(/\.json$/, '.html')); } });
+      renderRecipe();
+    }
+  };
+}
+
 /* ====================== recipe view ====================== */
 function scalable(r) {   // ingredient names that have a weight we can scale by
   const seen = [];
@@ -1593,7 +1715,7 @@ function renderRecipe() {
   if (V.edit) return renderEditor();
   const sc = getScale(r0); if (sc.sub && !canSub(r0)) sc.sub = false;
   const r = sc.sub ? subRecipe(r0) : r0, names = scalable(r), subP = canSub(r0) ? subParts(r0) : null;
-  const ingSel = r.ingredients.find(i => i.name === sc.ing);
+  const ingSel = r.ingredients.find(i => i.name === sc.ing), run = getRun(r0.id);
   m.innerHTML = `
   <div class="rhead">
     <h1>${esc(r.name)}</h1>
@@ -1606,9 +1728,10 @@ function renderRecipe() {
         <button class="btn small" id="a-hist">History</button>
         <button class="btn small danger" id="a-del">Delete</button>
       </div>
-      <div class="saltline" id="saltline"></div><div class="saltline" id="fatline"></div><div class="saltline" id="upfline" style="display:none"></div>
+      <div class="saltline" id="wtline"></div><div class="saltline" id="saltline"></div><div class="saltline" id="fatline"></div><div class="saltline" id="upfline" style="display:none"></div>
     </div>
   </div>
+  ${run ? '<div id="mk-bar" class="mvbar noprint"></div>' : ''}
   <div class="card make noprint"><h2>Make this recipe</h2>
     <div class="scale">
       ${subP ? `<label class="subtick" title="No shoulder or belly? Swap those lines for pork loin and back fat"><input type="checkbox" id="sc-sub" style="width:auto" ${sc.sub ? 'checked' : ''}> <b>Pork substitute</b> (loin + back fat)</label>` : ''}
@@ -1631,11 +1754,13 @@ function renderRecipe() {
   <div class="card"><h2>Ingredients</h2><div id="amounts"></div></div>
   ${collOf(r) === 'sausage' ? '<div class="card" id="checks-card" style="display:none"><h2>Salt &amp; cure check</h2><div id="checks"></div></div>' : '<div class="card" id="saltan-card" style="display:none"><h2>Salt analysis</h2><div id="saltan"></div></div>'}
   <div class="card" id="fatan-card" style="display:none"><h2>Fat analysis</h2><div id="fatan"></div></div>
-  ${r.method.trim() ? `<div class="card"><h2>Method</h2><div class="rich">${steps(r.method)}</div></div>` : ''}
+  ${r.method.trim() ? `<div class="card" id="method-card"><h2>Method</h2><div class="rich">${steps(r.method, run)}</div></div>` : ''}
   ${r.notes.trim() ? `<div class="card"><h2>Notes</h2><div class="rich">${rich(r.notes)}</div></div>` : ''}
+  ${makeCardHTML(r0, run)}
   <div class="card noprint"><h2>Source file</h2><div class="filebar">${r.source ? `<code>${esc(linkName(r.source))}</code><button class="btn small" id="a-src">Open file</button><button class="btn small" id="a-srcf">Show in folder</button><button class="btn small" id="a-srcn">Replace…</button>` : `<span class="muted">No source file yet.</span><button class="btn small" id="a-srcn">Attach file…</button>`}<input type="file" id="a-srcpick" hidden></div></div>
   <p class="muted noprint" style="font-size:calc(12px*var(--ts,1))">Last saved ${esc(r.updated_at)}</p>`;
   drawAmounts(r);
+  bindMake(r0, r, run);
   [['#saltline', 'salt', 'salt'], ['#fatline', 'fat', 'fat']].forEach(([sel, kind, w]) => { const e = $(sel); if (!e) return; e.classList.add('clk'); e.title = 'Click for the detailed ' + w + ' analysis'; e.onclick = () => showAnalysis(r, kind); });
   $('#a-fav').onclick = async () => { const d = clone(r0); d.favorite = !d.favorite; await saveRecipe(r.id, d); };
   $('#a-edit').onclick = () => { V.edit = true; V.draft = clone(r0); dirty = false; renderRecipe(); };
@@ -1752,20 +1877,22 @@ function drawAmounts(r) {
   const f = factorOf(r), c = calc(r, f), base = calc(r, 1);
   const fe = $('#sc-factor'); if (fe) fe.textContent = '× ' + fmtNum(f, 3) + ' · batch ≈ ' + fmtNum(c.total) + ' g';
   const ps = $('#print-scale'); if (ps) ps.textContent = 'Scaled × ' + fmtNum(f, 3) + ' · batch ≈ ' + fmtNum(c.total) + ' g' + (r.ingredients.some(i => i._sub) ? ' · pork loin + back fat instead of shoulder / belly' : '');
-  const sa = collOf(r) === 'sausage', ncol = sa ? 5 : 4;
-  let h = '<table><thead><tr><th>Ingredient</th><th class="num">Amount</th><th>Unit</th>' + (sa ? '<th class="num">% of meat</th>' : '') + '<th>Note</th></tr></thead><tbody>', last = null;
-  r.ingredients.forEach(i => {
+  const sa = collOf(r) === 'sausage', run = getRun(r.id), keys = ingKeys(r), ncol = (sa ? 5 : 4) + (run ? 1 : 0);
+  let h = '<table><thead><tr>' + (run ? '<th class="tk"></th>' : '') + '<th>Ingredient</th><th class="num">Amount</th><th>Unit</th>' + (sa ? '<th class="num">% of meat</th>' : '') + '<th>Note</th></tr></thead><tbody>', last = null;
+  r.ingredients.forEach((i, ix) => {
     if ((i.grp || '') !== last) { last = i.grp || ''; if (last) h += '<tr class="grp"><td colspan="' + ncol + '">' + esc(last) + '</td></tr>'; }
     const g = gramsOf(i, f);
     const pct = g != null && c.meat > 0 && i.kind !== 'meat' ? fmtNum(g / c.meat * 100, 2) + '%' : '';
     const tg = { replaced: 'replaced by loin + back fat', added: 'substitute', increased: 'includes substitute' }[i._sub] || '';
-    h += '<tr class="' + (i.kind === 'salt' ? 'key' : '') + (i._sub === 'replaced' ? ' sub-out' : i._sub ? ' sub-in' : '') + '"><td>' + (unknownIng(i) ? '<span class="unkname" title="' + esc(unkTip(i.name)) + '">' + esc(i.name) + '</span> ' + unkChip(i) : esc(i.name)) + upfBadge(i.name) + '</td><td class="num">' + (i.amount == null ? '<span class="muted">–</span>' : esc(fmtNum(i.amount * f))) + '</td><td>' + esc(i.unit) + '</td>' + (sa ? '<td class="num muted">' + pct + '</td>' : '') + '<td class="note">' + esc(i.note) + (tg ? ' <span class="subtag">' + esc(tg) + '</span>' : '') + '</td></tr>';
+    h += '<tr class="' + (run && run.ing[keys[ix]] ? 'done ' : '') + (i.kind === 'salt' ? 'key' : '') + (i._sub === 'replaced' ? ' sub-out' : i._sub ? ' sub-in' : '') + '">' + (run ? '<td class="tk"><input type="checkbox" data-ik="' + esc(keys[ix]) + '"' + (run.ing[keys[ix]] ? ' checked' : '') + '></td>' : '') + '<td>' + (unknownIng(i) ? '<span class="unkname" title="' + esc(unkTip(i.name)) + '">' + esc(i.name) + '</span> ' + unkChip(i) : esc(i.name)) + upfBadge(i.name) + '</td><td class="num">' + (i.amount == null ? '<span class="muted">–</span>' : esc(fmtNum(i.amount * f))) + '</td><td>' + esc(i.unit) + '</td>' + (sa ? '<td class="num muted">' + pct + '</td>' : '') + '<td class="note">' + esc(i.note) + (tg ? ' <span class="subtag">' + esc(tg) + '</span>' : '') + '</td></tr>';
   });
   h += '</tbody></table>';
   $('#amounts').innerHTML = h;
+  $('#amounts').onchange = e => { const c = e.target.closest('[data-ik]'); if (!c) return; tickRun(r.id, 'ing', c.dataset.ik, c.checked); c.closest('tr').classList.toggle('done', c.checked); drawMakeBar(r); };
   $('#amounts').onclick = e => { const u = e.target.closest('.unk'); if (u) { addNormDialog(u.dataset.unk, () => renderRecipe()); return; } if (e.target.closest('.upfi')) showAdditives(r); };
   if (sa) { drawSaltLine(r, f, c); drawChecks(r, c, base); } else drawSaltOther(r, f);
   drawFat(r, f);
+  drawTotals(r, f);
   drawUpf(r, f);
 }
 function showAnalysis(r, kind) {
@@ -1858,8 +1985,7 @@ function renderEditor() {
   const catList = categoriesFor(d.collection || 'sausage'); if (d.category && !catList.includes(d.category)) catList.push(d.category);
   const catOpts = ['<option value="">(no category)</option>'].concat(catList.map(c => '<option value="' + esc(c) + '" ' + (c === d.category ? 'selected' : '') + '>' + esc(c) + '</option>')).concat(['<option value="__new">＋ New category…</option>']).join('');
   const groups = Array.from(new Set(d.ingredients.map(i => i.grp).filter(Boolean)));
-  const unitNames = Object.keys(units()).concat(['each', 'pinch', 'splash', 'glass', 'clove', 'gal', 'pint', 'm', 'corns', 'bunch']);
-  m.innerHTML = `
+    m.innerHTML = `
   <div class="rhead"><h1>${isNew ? 'New recipe' : 'Edit: ' + esc(d.name)}</h1>
     <div class="actions"><button class="btn primary" id="e-save">Save</button><button class="btn" id="e-cancel">Cancel</button></div></div>
   <p class="help">Amounts here are the <b>base recipe</b>. Use “Make this recipe” on the recipe page to scale it.</p>
@@ -1879,9 +2005,10 @@ function renderEditor() {
       <option value="total" ${d.salt_basis === 'total' ? 'selected' : ''}>Whole mix (puddings)</option></select></label>` : ''}
     <label class="f">Scale by (main ingredient)<select id="e-ref"></select></label>
     <label class="f">&nbsp;<span class="row-inline" style="text-transform:none;font-weight:400"><input type="checkbox" id="e-fav" style="width:auto" ${d.favorite ? 'checked' : ''}> ★ Favourite</span></label>
+    <label class="f">&nbsp;<span class="row-inline" style="text-transform:none;font-weight:400"><input type="checkbox" id="e-cured" style="width:auto" ${d.cured ? 'checked' : ''}> Has a curing / drying period</span></label>
+    <label class="f" id="e-curedp-w" ${d.cured ? '' : 'hidden'}>Cured weight as % of total weight<input id="e-curedp" inputmode="decimal" value="${esc(d.cured_pct == null ? 70 : d.cured_pct)}"></label>
   </div>
   <datalist id="dl-cat">${cats.map(c => '<option value="' + esc(c) + '">').join('')}</datalist>
-  <datalist id="dl-unit">${unitNames.map(c => '<option value="' + esc(c) + '">').join('')}</datalist>
   <datalist id="dl-grp">${groups.map(c => '<option value="' + esc(c) + '">').join('')}</datalist>
   </div>
   <div class="card"><h2>Ingredients</h2>
@@ -1908,6 +2035,8 @@ function renderEditor() {
   $('#e-fav').onchange = e => { d.favorite = e.target.checked; mark(); };
   $('#e-method').oninput = e => { d.method = e.target.value; mark(); };
   $('#e-notes').oninput = e => { d.notes = e.target.value; mark(); };
+  $('#e-cured').onchange = e => { d.cured = e.target.checked; $('#e-curedp-w').hidden = !d.cured; mark(); };
+  $('#e-curedp').oninput = e => { const x = parseFloat(String(e.target.value).replace(',', '.')); d.cured_pct = isNaN(x) ? null : Math.min(Math.max(x, 1), 100); mark(); };
   $('#e-add').onclick = () => {
     const l = d.ingredients[d.ingredients.length - 1];
     d.ingredients.push({ grp: l ? l.grp : '', name: '', amount: null, unit: 'g', kind: 'other', salt_frac: null, note: '' }); mark(); drawRows();
@@ -1931,6 +2060,12 @@ function refreshRef() {
   if (!names.includes(d.ref)) d.ref = (d.ingredients.find(i => i.kind === 'meat' && i.name.trim()) || d.ingredients.find(i => i.name.trim()) || {}).name || '';
   sel.innerHTML = names.map(n => '<option ' + (n === d.ref ? 'selected' : '') + '>' + esc(n) + '</option>').join('');
 }
+function unitSelect(cur) {
+  cur = String(cur == null ? '' : cur);
+  const base = Object.keys(units()).concat(['each', 'pinch', 'splash', 'glass', 'clove', 'gal', 'pint', 'm', 'corns', 'bunch']);
+  const list = Array.from(new Set(base)); if (cur && !list.includes(cur)) list.unshift(cur);
+  return '<select data-k="unit" style="width:84px"><option value=""' + (cur === '' ? ' selected' : '') + '>(none)</option>' + list.map(c => '<option value="' + esc(c) + '"' + (c === cur ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '<option value="__other">Other…</option></select>';
+}
 function drawRows() {
   const d = V.draft, tb = $('#e-rows');
   tb.innerHTML = d.ingredients.map((i, n) => `<tr data-n="${n}" class="${i._flag ? 'flag' : ''}">
@@ -1938,7 +2073,7 @@ function drawRows() {
     <td><input data-k="grp" list="dl-grp" value="${esc(i.grp)}" style="min-width:110px"></td>
     <td><input data-k="name" class="${unknownIng(i) ? 'unkin' : ''}" value="${esc(i.name)}" style="min-width:170px"><span class="unkw">${unkChip(i)}</span><span class="upfw">${upfBadge(i.name)}</span></td>
     <td><input data-k="amount" inputmode="decimal" value="${i.amount == null ? '' : esc(i.amount)}" style="width:86px"></td>
-    <td><input data-k="unit" list="dl-unit" value="${esc(i.unit)}" style="width:72px"></td>
+    <td>${unitSelect(i.unit)}</td>
     ${(d.collection || 'sausage') === 'sausage' ? `<td><select data-k="kind">${KINDS.map(k => `<option value="${k[0]}" ${i.kind === k[0] ? 'selected' : ''}>${k[1]}</option>`).join('')}</select></td>
     <td><input data-k="salt_frac" inputmode="decimal" placeholder="% salt" value="${i.salt_frac == null ? '' : esc(Math.round(i.salt_frac * 10000) / 100)}" style="width:70px" ${i.kind === 'saltmix' ? '' : 'disabled'}></td>` : `<td><input data-k="salt_frac" inputmode="decimal" placeholder="typical" title="Leave blank to use the typical salt content from Settings" value="${i.salt_frac == null ? '' : esc(Math.round(i.salt_frac * 10000) / 100)}" style="width:70px"></td>`}
     <td><input data-k="fat_frac" inputmode="decimal" placeholder="typical" title="Leave blank to use the typical fat content from Settings" value="${i.fat_frac == null ? '' : esc(Math.round(i.fat_frac * 10000) / 100)}" style="width:70px"></td>
@@ -1946,7 +2081,12 @@ function drawRows() {
     <td><button class="mvb" data-act="del" title="Remove this line">✕</button></td></tr>`).join('');
   tb.oninput = tb.onchange = e => {
     const el = e.target, tr = el.closest('tr'); if (!tr || !el.dataset.k) return;
-    const i = d.ingredients[+tr.dataset.n], k = el.dataset.k, v = el.value;
+    const i = d.ingredients[+tr.dataset.n], k = el.dataset.k; let v = el.value;
+    if (k === 'unit' && v === '__other') {
+      if (e.type !== 'change') return;
+      const t = prompt('Unit (for example tbsp, sprig, tin):', ''); const nv = t == null ? i.unit : String(t).trim();
+      el.outerHTML = unitSelect(nv); v = nv;
+    }
     dirty = true;
     queueMicrotask(() => { const w2 = $('.unkw', tr), ni = $('input[data-k=name]', tr); if (w2) w2.innerHTML = unkChip(i); if (ni) ni.classList.toggle('unkin', unknownIng(i)); unkNote(); });
     if (i._flag) { delete i._flag; tr.classList.remove('flag'); const fi = $('.flagi', tr); if (fi) fi.remove(); }

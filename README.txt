@@ -1,7 +1,18 @@
-Recipe Book v3.25.0 (web, Google Drive)
+Recipe Book v3.26.0 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
 
-New in 3.25.0
+New in 3.26.0
+- Total Weight is now the first large line at the top right, above Salt and Fat, and is no longer repeated in the Fat text (which now ends "total fat X g").
+- The "N ingredient lines counted" text is gone. If an ingredient that matters to the salt or fat figure has no weight (meat, salt, or anything fatty or salty, for example "to taste" salt or an ingredient with no amount), a highlighted warning lists it under Total Weight.
+- Cured Weight: tick "Has a curing / drying period" when editing a recipe. A "Cured Weight" line then appears under Total Weight, 70% of the total by default (the percentage can be changed per recipe). Existing recipes are not ticked; tick the ones that cure or dry.
+- Sticky column headings are now highlighted (tinted band, bold dark text, coloured underline and a shadow) so they stand out when scrolling.
+- Make log (all tabs): press Start a make in the Make log card. Every ingredient and method step gets a tick box (steps record the time ticked) and a bar at the top shows progress. Fill in result /10, actual weight made, observations, mistakes, improvements and notes, then press Save make. Saved makes sit under Earlier makes on the recipe, with a Report download, and a Lessons box shows past mistakes and improvements. A make in progress is saved to Drive after every tick, so it can be carried on from the other device. Files go in a new "makes" folder inside Recipe Book Data.
+- Separate file: RecipeBook-vs-CheeseBook-comparison.txt (UI and function differences, and what to align if the two apps are merged).
+
+In 3.25.1
+- Fix: the unit box in the recipe editor (g, tsp, etc.) is now a proper dropdown listing every unit. Before, it was a typing box whose list only showed units matching what was already in it, so it appeared to do nothing. Choose Other… to type a unit that is not listed.
+
+In 3.25.0
 - Column titles stay visible while scrolling: every table heading now sticks to the top of whatever is scrolling (the page, or a scrolling box such as the Ingredient norms grid). The editor's ingredient table and the Measures grid now scroll inside their own box (up to about 70% of the screen height) so their headings can stay in view.
 - New-recipe wizard: when you save a NEW recipe (typed or imported), a short wizard walks through each ingredient the app does not know. For an unknown ingredient it asks for the words in the name, salt %, fat %, weight of one item (required if the recipe counts it, such as 2 wombat steaks) and an optional note. It also asks for the weight of one item for known ingredients the recipe counts without a unit, and for the grams in a unit the Measures list does not know. Buttons: Next, Skip this one, Skip the rest (keeps what you have entered), and Back to the recipe (cancels the save). Nothing is saved to the norms until the end. Turn it off in Settings -> Organisation -> New recipes (per device). Existing recipes are not put through the wizard; use the + buttons and the Unrecognised tab for those.
 - Ingredient norms have a Note column (for example where a figure came from). It is also filled in by the wizard.
