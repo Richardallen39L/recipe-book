@@ -1,7 +1,14 @@
-Recipe Book v3.24.0 (web, Google Drive)
+Recipe Book v3.25.0 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
 
-New in 3.24.0
+New in 3.25.0
+- Column titles stay visible while scrolling: every table heading now sticks to the top of whatever is scrolling (the page, or a scrolling box such as the Ingredient norms grid). The editor's ingredient table and the Measures grid now scroll inside their own box (up to about 70% of the screen height) so their headings can stay in view.
+- New-recipe wizard: when you save a NEW recipe (typed or imported), a short wizard walks through each ingredient the app does not know. For an unknown ingredient it asks for the words in the name, salt %, fat %, weight of one item (required if the recipe counts it, such as 2 wombat steaks) and an optional note. It also asks for the weight of one item for known ingredients the recipe counts without a unit, and for the grams in a unit the Measures list does not know. Buttons: Next, Skip this one, Skip the rest (keeps what you have entered), and Back to the recipe (cancels the save). Nothing is saved to the norms until the end. Turn it off in Settings -> Organisation -> New recipes (per device). Existing recipes are not put through the wizard; use the + buttons and the Unrecognised tab for those.
+- Ingredient norms have a Note column (for example where a figure came from). It is also filled in by the wizard.
+- Fix: figures saved from the Unrecognised tab are no longer undone if you later press Save settings on the Salt & Fat tab (the Settings page is redrawn after each save).
+- Checked figures (list version 6): egg 0.4 salt / 9.5 fat / 50 g each, egg yolk salt 0.12, butter salt 0.02. A saved row is updated only if it still has exactly the old figures, so rows you have edited are left alone. The suggested figures for beurre, puff pastry, œufs entiers and crème liquide match the checked values.
+
+In 3.24.0
 - Unrecognised tab, second card: Rows left at 0 salt and 0 fat. It lists Ingredient norms rows with both figures at 0, with the ones likely to be wrong first (for example butter, cream, eggs, nuts, French sel for salt, and any built-in row that has been zeroed, such as pork shoulder) with a suggested figure already filled in. Edit the figures and press Save, or press Really 0 to keep a row at 0 and stop listing it. The rest are under Probably fine.
 - The add dialog (the + button) no longer turns a blank salt or fat into 0: both must be typed, 0 if there is none. Typing 0 and 0 on purpose marks the row as really 0.
 

@@ -79,7 +79,8 @@ main{flex:1;overflow:auto;padding:20px 28px 60px;min-width:0}
 .scale select{padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--input);max-width:260px}
 .scale .factor{color:var(--muted)}
 table{border-collapse:collapse;width:100%}
-th{font-size:calc(11px*var(--ts,1));text-transform:uppercase;letter-spacing:.6px;color:var(--muted);text-align:left;font-weight:600;padding:4px 8px;border-bottom:1px solid var(--line)}
+th{font-size:calc(11px*var(--ts,1));text-transform:uppercase;letter-spacing:.6px;color:var(--muted);text-align:left;font-weight:600;padding:4px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3;background:var(--panel);box-shadow:0 1px 0 var(--line)}
+.tscroll{overflow:auto;max-height:72vh}
 td{padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 tr.grp td{background:color-mix(in srgb,var(--cat) var(--tint),transparent);font-weight:700;font-size:calc(13px*var(--ts,1));color:var(--cat);padding:3px 8px}
@@ -253,7 +254,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.24.0';
+const VERSION = '3.25.0';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -919,18 +920,18 @@ function saltFrac(i) {
   return 0;
 }
 /* ====================== salt and fat analysis ====================== */
-const NORMS_VERSION = 5;
+const NORMS_VERSION = 6;
 // [words in the name, salt % by weight, fat % by weight, weight of one item (g), salt % when used as a made-up liquid]. null = not set.
 const NORM_ROWS = [
   ['soy sauce',14,0],['fish sauce',25,0],['worcestershire',6,0],['stock cube',5,0,10,0.25],['bouillon',5,0,10,0.25],['oxo',5,0,10,0.25],['knorr',5,0,10,0.25],['stock',0.25,0],['miso',11,6],['marmite',11,0],
   ['anchov',8,10],['caper',8,1],['olive',4,12],['olive oil',0,100],['bacon',3.5,20],['pancetta',3.5,30],['gammon',3,6],['ham',3.5,5],['chorizo',4,35],['salami',5,33],['sausage',2,25],['black pudding',1.2,22],['smoked salmon',3.5,10],['gravlax',3.5,10],
   ['cheese',1.7,30],['parmesan',1.8,28],['pecorino',3,32],['cheddar',1.7,34],['feta',2.8,20],['halloumi',2.7,25],['mozzarella',0.5,17],['brie',1.5,29],['cream cheese',0.8,31],['cottage cheese',0.8,4],['paneer',0.5,22],
-  ['salted butter',1.5,82],['butter',null,82],['margarine',1.2,80],['oil',null,100],['lard',null,100],['dripping',null,100],['suet',null,85],['ghee',null,99],['duck fat',null,99],['goose fat',null,99],['shortening',null,100],
+  ['salted butter',1.5,82],['butter',0.02,82],['margarine',1.2,80],['oil',null,100],['lard',null,100],['dripping',null,100],['suet',null,85],['ghee',null,99],['duck fat',null,99],['goose fat',null,99],['shortening',null,100],
   ['back fat',null,100],['backfat',null,100],['fat back',null,100],['fatback',null,100],['pork fat',null,85],['beef fat',null,85],['lamb fat',null,85],['fat trim',null,85],['pork belly',null,26.8],['belly pork',null,26.8],
   ['double cream',0.1,48],['single cream',0.1,19],['whipping cream',0.1,39],['heavy cream',0.1,36],['cream',0.1,35],['creme fraiche',0.1,30],['sour cream',0.1,20],['soured cream',0.1,20],
   ['milk',0.1,3.6],['semi-skimmed',0.1,1.7],['skimmed milk',0.1,0.3],['buttermilk',0.2,1],['yogurt',0.1,3.5],['yoghurt',0.1,3.5],['greek yogurt',0.1,9],['greek yoghurt',0.1,9],
   ['ketchup',2,0],['tomato puree',0.4,0],['mustard',3.5,4],['mustard seed',0,28],['mustard powder',0,12],['mayonnaise',1.5,75],['bread',1.2,3],['breadcrumb',1.5,3],['sauerkraut',1.5,0],['kimchi',2,0],['gherkin',2.5,0],['pickle',2.5,0],['curry paste',5,12],['pesto',2,35],['tapenade',4,30],['hummus',1,15],
-  ['egg yolk',0,27,18],['egg white',0.3,0,33],['egg',0.3,10,55],
+  ['egg yolk',0.12,27,18],['egg white',0.3,0,33],['egg',0.4,9.5,50],
   ['hazelnut',null,63],['almond',null,55],['pistachio',null,45],['walnut',null,69],['cashew',null,48],['peanut',null,50],['pine nut',null,68],['sesame',null,58],['tahini',null,58],['peanut butter',0.5,50],['coconut milk',null,17],['coconut',null,62],['chestnut',null,3],['avocado',null,19,150],
   ['chicken breast',0.2,2,150],['chicken thigh',0.2,10,100],['chicken',0.2,8],['duck leg',0.2,25,250],['duck breast',0.2,12],['duck',0.2,18],['venison mince',0.2,5],['venison',0.2,3],['lamb',0.2,20],['beef mince',0.2,15],['beef',0.2,10],['pork shoulder',0.2,24.3],['pork loin',0.2,17.4],['pork fillet',0.2,3],['pork',0.2,15],['liver',0.2,5],['rabbit',0.2,4,1000],['pheasant',0.2,2],
   ['salmon',0.2,12],['trout',0.2,6],['cod',0.2,1],['haddock',0.2,1],['plaice',0.2,1],['sole',0.2,1],['prawn',0.7,1],['tuna',0.3,1],
@@ -958,16 +959,21 @@ const SALT_SPOON = { tsp: 6, tbsp: 18, dssp: 10 };
 const VOLUME_UNITS = new Set(['ml', 'l', 'cl', 'dl', 'litre', 'litres', 'liter', 'liters', 'cup', 'cups', 'pint', 'pints', 'pt', 'quart', 'quarts', 'gallon', 'gallons']);
 const CUT_NORMS = ['pork loin', 'pork shoulder', 'pork belly', 'belly pork', 'back fat', 'backfat', 'fat back', 'fatback'];
 let NORMS_EFF = DEFAULT_NORMS;
+// Rows changed in list version 6. A saved row is only updated if it still has exactly the old figures, so anything you have edited is left alone.
+const ROW_FIXES = [
+  { match: 'egg', old: { salt: 0.3, fat: 10, each: 55 }, new: { salt: 0.4, fat: 9.5, each: 50 } }, { match: 'œufs entiers', old: { salt: 0.3, fat: 10, each: 55 }, new: { salt: 0.4, fat: 9.5, each: 50 } },
+  { match: 'egg yolk', old: { salt: 0, fat: 27, each: 18 }, new: { salt: 0.12, fat: 27, each: 18 } }, { match: 'butter', old: { salt: null, fat: 82 }, new: { salt: 0.02, fat: 82 } }, { match: 'beurre', old: { salt: 0, fat: 82 }, new: { salt: 0.02, fat: 82 } }
+];
 function effNorms() {
   const saved = S && S.settings.ingredient_norms;
   if (!Array.isArray(saved) || !saved.length) return DEFAULT_NORMS;
   if ((S.settings.norms_version || 1) >= NORMS_VERSION) return saved.filter(u => u.match !== 'salt');
   const sv = S.settings.norms_version || 1;
-  if (sv === 3 || sv === 4) {   // 3 -> 4: the pork cut and back fat rows changed; 4 -> 5: spice and herb rows added. Everything else you saved is kept.
+  if (sv >= 3 && sv <= 5) {   // 3 -> 4: the pork cut and back fat rows changed; 4 -> 5: spice and herb rows added; 5 -> 6: egg and butter figures checked against food tables. Everything else you saved is kept.
     let list = saved.filter(u => u.match !== 'salt');
     if (sv === 3) list = list.filter(u => !CUT_NORMS.includes(u.match)).concat(DEFAULT_NORMS.filter(x => CUT_NORMS.includes(x.match)));
-    const have = new Set(list.map(u => u.match));
-    return list.concat(DEFAULT_NORMS.filter(x => SPICE_MATCHES.includes(x.match) && !have.has(x.match)));
+    if (sv <= 4) { const have = new Set(list.map(u => u.match)); list = list.concat(DEFAULT_NORMS.filter(x => SPICE_MATCHES.includes(x.match) && !have.has(x.match))); }
+    return list.map(u => { const f = ROW_FIXES.find(x => x.match === u.match && Object.keys(x.old).every(k => (u[k] == null ? null : u[k]) === (x.old[k] == null ? null : x.old[k]))); return f ? Object.assign({}, u, f.new) : u; });
   }
   // saved by an older version: use the built-in list (corrected) and keep only the rows you added yourself
   const known = new Set(DEFAULT_NORMS.map(x => x.match));
@@ -1039,7 +1045,7 @@ function drawUnkList() {
       list.map(e => '<tr><td><b>' + esc(e.name) + '</b></td><td class="unk-recs">' + e.recipes.slice(0, 5).map(x => '<a href="#" class="unk-rec" data-id="' + x.id + '" title="Open ' + esc(x.name) + ' to edit">' + esc(x.name) + '</a>').join(', ') + (e.recipes.length > 5 ? '<span class="unk-extra" hidden>, ' + e.recipes.slice(5).map(x => '<a href="#" class="unk-rec" data-id="' + x.id + '">' + esc(x.name) + '</a>').join(', ') + '</span> <a href="#" class="unk-more muted">+' + (e.recipes.length - 5) + ' more</a>' : '') + '</td><td class="muted">' + esc(e.hint) + '</td><td><button type="button" class="unk" data-unk="' + esc(e.name) + '" data-hint="' + esc(e.hint) + '" title="Add to the Ingredient norms">＋</button></td></tr>').join('') + '</tbody></table></div>'
     : '<p class="help">Every ingredient in your recipes is in the Ingredient norms list.</p>';
   box.onclick = async e => {
-    const b = e.target.closest('.unk'); if (b) { addNormDialog(b.dataset.unk, drawUnkList, b.dataset.hint); return; }
+    const b = e.target.closest('.unk'); if (b) { addNormDialog(b.dataset.unk, () => render(), b.dataset.hint); return; }
     const mo = e.target.closest('.unk-more'); if (mo) { e.preventDefault(); const x = mo.parentNode.querySelector('.unk-extra'); if (x) x.hidden = false; mo.remove(); return; }
     const a = e.target.closest('.unk-rec'); if (!a) return;
     e.preventDefault();   // open that recipe in the editor; saving or cancelling comes back to this list
@@ -1052,9 +1058,9 @@ function drawUnkList() {
 }
 /* ---- norms rows left at 0 salt and 0 fat: the ones likely to be wrong come first, with a suggested figure ---- */
 const ZERO_HINTS = {
-  'sel': { salt: 100, fat: 0, note: 'French for salt' }, 'beurre': { salt: 0, fat: 82, note: 'butter' }, 'creme liquide': { salt: 0.1, fat: 30, note: 'cream' },
-  'œufs entiers': { salt: 0.3, fat: 10, each: 55, note: 'whole eggs' }, 'jaunes d’œufs': { salt: 0, fat: 27, each: 18, note: 'egg yolks' }, 'muscade': { salt: 0, fat: 36, note: 'nutmeg' },
-  'pistaches': { salt: 0, fat: 45, note: 'pistachios' }, 'poppy seeds': { salt: 0, fat: 42, note: '' }, 'puff pastry': { salt: 0.8, fat: 30, note: 'ready-made' }, 'fromage frais': { salt: 0.1, fat: 7, note: 'full fat' },
+  'sel': { salt: 100, fat: 0, note: 'French for salt' }, 'beurre': { salt: 0.02, fat: 82, note: 'unsalted butter' }, 'creme liquide': { salt: 0.07, fat: 30, note: 'French whole liquid cream' },
+  'œufs entiers': { salt: 0.4, fat: 9.5, each: 50, note: 'whole eggs' }, 'jaunes d’œufs': { salt: 0, fat: 27, each: 18, note: 'egg yolks' }, 'muscade': { salt: 0, fat: 36, note: 'nutmeg' },
+  'pistaches': { salt: 0, fat: 45, note: 'pistachios' }, 'poppy seeds': { salt: 0, fat: 42, note: '' }, 'puff pastry': { salt: 0.75, fat: 22, note: 'ready-rolled (all-butter is about 24)' }, 'fromage frais': { salt: 0.1, fat: 7, note: 'full fat' },
   'garam masala': { salt: 0.1, fat: 15, note: 'blends vary' }, 'clove': { salt: 0.7, fat: 13, note: 'the spice' }, 'cloves': { salt: 0.7, fat: 13, note: 'the spice' }, 'paprika': { salt: 0.2, fat: 13, note: '' },
   'pimenton': { salt: 0.2, fat: 13, note: 'Spanish paprika' }, 'cumin': { salt: 0.4, fat: 22, note: '' }, 'cayenne': { salt: 0.1, fat: 17, note: '' }, 'nutmeg': { salt: 0, fat: 36, note: '' }, 'cinnamon': { salt: 0, fat: 1.2, note: '' },
   'black pepper': { salt: 0.05, fat: 3.3, note: '' }, 'pepper': { salt: 0.05, fat: 3.3, note: 'black pepper; this row would also catch pepperoni, so a longer name is safer' }, 'oregano': { salt: 0, fat: 4.3, note: '' },
@@ -1098,9 +1104,94 @@ function drawZeroList() {
         if (salt === 0 && fat === 0) patch.zero_ok = Array.from(new Set((S.settings.zero_ok || []).concat(m)));
         await api('PUT', '/api/settings', patch);
       }
-      await load(); drawZeroList(); drawUnkList();
+      await load(); render();   // redraw the whole Settings page so the Salt & Fat tab holds the new figures too
     } catch (er) { toast(er.message || String(er), true); }
   };
+}
+/* ---- new-recipe wizard: when a new recipe is saved (typed or imported), walk through each ingredient the app does not yet know ---- */
+const wizOn = () => { try { return localStorage.getItem('rb:wiz') !== 'off'; } catch (e) { return true; } };
+function wizardItems(d) {
+  const items = [], by = {}, salty = i => isSaltWord(String(i.name || ''));
+  const noWeight = i => i.amount != null && !isNaN(i.amount) && ingWeight(i, 1, salty(i)) == null;
+  (d.ingredients || []).forEach(i => {
+    const name = String(i.name || '').trim(); if (!name) return;
+    const key = plain(name).replace(/\s+/g, ' ').trim(), u = String(i.unit || '').trim().toLowerCase();
+    const countLike = u === '' || ['piece', 'pieces', 'whole', 'item'].includes(u), line = [i.amount == null ? '' : i.amount, i.unit || '', name].filter(x => x !== '').join(' ');
+    const nw = noWeight(i);
+    if (unknownIng(i)) { let it = by['n:' + key]; if (!it) { it = by['n:' + key] = { type: 'norm', key, name, line, needEach: false }; items.push(it); } if (nw && countLike) it.needEach = true; }
+    else if (nw && countLike && normFor(name, 'each') == null) { const k = 'e:' + key; if (!by[k]) { by[k] = { type: 'each', key, name, line }; items.push(by[k]); } }
+    else if (nw && !countLike) { const k = 'u:' + u; if (!by[k]) { by[k] = { type: 'unit', key: u, name: u, line }; items.push(by[k]); } }
+  });
+  return items;
+}
+function ingredientWizard(d) {
+  const items = wizardItems(d); if (!items.length) return Promise.resolve('none');
+  return new Promise(resolve => {
+    const o = document.createElement('div'); o.className = 'overlay'; document.body.appendChild(o);
+    const out = { rows: [], units: {}, zero: [] }; let n = 0, finished = false;
+    const guess = nm => plain(nm).replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+    const finish = async (res, apply) => {
+      if (finished) return; finished = true; document.removeEventListener('keydown', onKey); o.remove();
+      if (apply && (out.rows.length || Object.keys(out.units).length)) {
+        try {
+          const patch = {};
+          if (out.rows.length) {
+            const list = clone(effNorms()); out.rows.forEach(r => { const ex = list.find(x => x.match === r.match); if (ex) Object.assign(ex, r); else list.unshift(r); });
+            patch.ingredient_norms = list; patch.norms_version = NORMS_VERSION;
+            if (out.zero.length) patch.zero_ok = Array.from(new Set((S.settings.zero_ok || []).concat(out.zero)));
+          }
+          if (Object.keys(out.units).length) patch.count_units = Object.assign({}, clone(countUnits()), out.units);
+          await api('PUT', '/api/settings', patch); await load();
+        } catch (e) { toast('The new ingredient figures could not be saved: ' + e.message, true); }
+      }
+      resolve(res);
+    };
+    const onKey = ev => { if (ev.key === 'Escape') finish('cancel', false); }; document.addEventListener('keydown', onKey);
+    const show = () => {
+      const it = items[n], last = n === items.length - 1, hint = it.type === 'norm' ? ambigHint(it.name) : '', sug = (it.type === 'norm' && ZERO_HINTS[it.key]) || {};
+      let form = '', intro = '';
+      if (it.type === 'norm') {
+        intro = 'The app does not know this ingredient yet, so its salt and fat would count as 0. Typical figures per 100 g (type 0 if there is none):';
+        form = '<label class="f">Words in the name<input id="w-match" value="' + esc(guess(it.name)) + '"></label><label class="f">Salt % (by weight)<input id="w-salt" inputmode="decimal" value="' + (sug.salt != null ? sug.salt : '') + '" placeholder="required, 0 if none"></label><label class="f">Fat % (by weight)<input id="w-fat" inputmode="decimal" value="' + (sug.fat != null ? sug.fat : '') + '" placeholder="required, 0 if none"></label><label class="f">Weight of one item (g)' + (it.needEach ? ' (needed: the recipe counts it)' : ', if you count it') + '<input id="w-each" inputmode="decimal" value="' + (sug.each != null ? sug.each : '') + '" placeholder="' + (it.needEach ? 'required' : 'optional') + '"></label><label class="f">Note (optional)<input id="w-note" placeholder="where the figures came from"></label>';
+      } else if (it.type === 'each') {
+        intro = 'The recipe counts this ingredient, but the app does not know how much one weighs, so it is left out of the weight totals.';
+        form = '<label class="f">Weight of one ' + esc(it.name) + ' (g)<input id="w-each" inputmode="decimal" placeholder="required"></label>';
+      } else {
+        intro = 'The unit “' + esc(it.name) + '” is not in the Measures list, so lines that use it have no weight.';
+        form = '<label class="f">Grams in one ' + esc(it.name) + '<input id="w-grams" inputmode="decimal" placeholder="required"></label>';
+      }
+      o.innerHTML = '<div class="modal"><h3>New ingredients: ' + (n + 1) + ' of ' + items.length + '</h3><div class="pop-body"><p><b>Recipe line:</b> ' + esc(it.line) + '</p>' + (hint ? '<p class="help"><b>Worth knowing:</b> ' + esc(hint) + '</p>' : '') + '<p class="help">' + intro + '</p><div class="form-grid">' + form + '</div></div>' +
+        '<div class="row"><button class="btn" id="w-cancel" type="button">Back to the recipe</button><button class="btn" id="w-skipall" type="button">Skip the rest</button><button class="btn" id="w-skip" type="button">Skip this one</button><button class="btn primary" id="w-next" type="button">' + (last ? 'Finish and save' : 'Next') + '</button></div></div>';
+      const f = o.querySelector('#w-salt') || o.querySelector('#w-each') || o.querySelector('#w-grams'); if (f) f.focus();
+      const advance = () => { if (last) finish('done', true); else { n++; show(); } };
+      const num = id => { const e = o.querySelector(id); if (!e) return undefined; const v = String(e.value).trim().replace(',', '.'); return v === '' ? null : parseFloat(v); };
+      o.querySelector('#w-cancel').onclick = () => finish('cancel', false);
+      o.querySelector('#w-skipall').onclick = () => finish('skipped', true);
+      o.querySelector('#w-skip').onclick = advance;
+      o.querySelector('#w-next').onclick = () => {
+        if (it.type === 'norm') {
+          const match = String(o.querySelector('#w-match').value).trim().toLowerCase(), salt = num('#w-salt'), fat = num('#w-fat'), each = num('#w-each');
+          if (!match) return toast('Type the words to look for in the name', true);
+          if (salt == null || fat == null) return toast('Enter the salt % and the fat %. Type 0 if it has none.', true);
+          if ([salt, fat].some(x => isNaN(x) || x < 0 || x > 100)) return toast('Salt % and fat % must be between 0 and 100', true);
+          if (each != null && (isNaN(each) || each <= 0)) return toast('The weight of one item must be a number above 0', true);
+          if (each == null && it.needEach) return toast('Enter the weight of one item, because the recipe counts it', true);
+          const row = { match, salt, fat }; if (each != null) row.each = each; const note = String(o.querySelector('#w-note').value).trim(); if (note) row.note = note;
+          out.rows.push(row); if (salt === 0 && fat === 0) out.zero.push(match);
+        } else if (it.type === 'each') {
+          const each = num('#w-each'); if (each == null || isNaN(each) || each <= 0) return toast('Enter the weight of one item in grams', true);
+          const base = normRowFor(it.name, 'fat') || normRowFor(it.name, 'salt'), g = guess(it.name), row = { match: g, each };
+          if (base) ['salt', 'fat', 'liquid'].forEach(k => { if (base[k] != null) row[k] = base[k]; });   // a more specific row keeps the figures it replaces
+          out.rows.push(row);
+        } else {
+          const g = num('#w-grams'); if (g == null || isNaN(g) || g <= 0) return toast('Enter the grams in one ' + it.name, true);
+          out.units[it.key] = g;
+        }
+        advance();
+      };
+    };
+    show();
+  });
 }
 function addNormDialog(name, done, hint) {
   const o = document.createElement('div'); o.className = 'overlay';
@@ -1795,7 +1886,7 @@ function renderEditor() {
   </div>
   <div class="card"><h2>Ingredients</h2>
     ${sa ? '' : '<p class="help" style="display:none"></p>'}<p class="help" ${sa ? '' : 'hidden'}><b>Type</b> tells the salt check what each line is: <i>Meat / fat</i> counts as meat, <i>Salt</i> counts as salt, <i>Cure #1</i> counts as 93.75% salt and <i>Cure #2</i> as 89.75% salt, both with 6.25% nitrite (Cure #2 also has 4% nitrate).</p>
-    <div style="overflow-x:auto"><table class="edit"><thead><tr><th></th><th>Group</th><th>Ingredient</th><th>Amount</th><th>Unit</th>${sa ? '<th>Type</th><th>Salt %</th>' : '<th>Salt %</th>'}<th>Fat %</th><th>Note</th><th></th></tr></thead><tbody id="e-rows"></tbody></table></div>
+    <div class="tscroll"><table class="edit"><thead><tr><th></th><th>Group</th><th>Ingredient</th><th>Amount</th><th>Unit</th>${sa ? '<th>Type</th><th>Salt %</th>' : '<th>Salt %</th>'}<th>Fat %</th><th>Note</th><th></th></tr></thead><tbody id="e-rows"></tbody></table></div>
     <p><button class="btn small" id="e-add">＋ Add ingredient</button></p>
   </div>
   <div class="card"><h2>Method (one step per line)</h2><textarea id="e-method" rows="6">${esc(d.method)}</textarea></div>
@@ -1822,7 +1913,7 @@ function renderEditor() {
     d.ingredients.push({ grp: l ? l.grp : '', name: '', amount: null, unit: 'g', kind: 'other', salt_frac: null, note: '' }); mark(); drawRows();
     const rows = $$('#e-rows tr'); const last = rows[rows.length - 1]; if (last) $('input[data-k=name]', last).focus();
   };
-  const save = () => submitDraft();
+  const save = async () => { if (isNew && wizOn()) { const w = await ingredientWizard(d); if (w === 'cancel') return; } submitDraft(); };
   $('#e-save').onclick = save; $('#e-save2').onclick = save;
   const cancel = async () => {
     if (dirty && !(await confirmBox('<h3>Discard your changes?</h3>', 'Discard', true))) return;
@@ -2849,7 +2940,7 @@ function renderRefs() {
   <div class="tabs">${ts.map(x => '<button class="btn ' + (x.id === V.refTab ? 'on' : '') + '" data-tab="' + x.id + '">' + esc(x.name) + '</button>').join('')}</div>
   <div class="card">
     <div class="form-grid"><label class="f">Table name<input id="r-name" value="${esc(t.name)}"></label><label class="f">Note<input id="r-note" value="${esc(t.note)}"></label></div>
-    <div style="overflow-x:auto"><table class="edit" id="r-grid"></table></div>
+    <div class="tscroll"><table class="edit" id="r-grid"></table></div>
     <p class="row-inline" style="margin-top:10px"><button class="btn small" id="r-addrow">＋ Row</button><button class="btn small" id="r-addcol">＋ Column</button>
       <span class="spacer"></span><button class="btn small danger" id="r-del">Delete table</button><button class="btn primary" id="r-save">Save table</button></p>
   </div>`;
@@ -2904,6 +2995,7 @@ function renderSettings() {
   m.innerHTML = `<div class="rhead"><h1>Settings</h1></div>
   <div class="stabs"><button class="btn" data-stb="org">Organisation</button><button class="btn" data-stb="salt">Salt &amp; Fat</button><button class="btn" data-stb="unk">Unrecognised<span id="unk-count"></span></button><button class="btn" data-stb="flags">Ingredient flags</button><button class="btn" data-stb="meas">Measures</button><button class="btn" data-stb="data">Drive &amp; data</button><button class="btn primary" id="st-save" style="margin-left:auto">Save settings</button></div>
   <div class="stab" data-st="org">
+  <div class="card"><h2>New recipes</h2><p class="help">When you save a new recipe, typed or imported, a short wizard walks through each ingredient the app does not know yet and asks for its salt %, fat %, weight and a note. This setting is kept per device.</p><label style="display:flex;align-items:center;gap:8px;text-transform:none;font-weight:400"><input type="checkbox" id="wiz-on" style="width:auto" ${wizOn() ? "checked" : ""}> Ask about new ingredients when I save a new recipe</label></div>
   <div class="card"><h2>Text size</h2><p class="help">Makes the text bigger or smaller on this device only (the tablet and the PC each keep their own choice). Printing always uses the normal size.</p><div class="row-inline" id="ts-row">${TEXT_SIZES.map(t => `<label class="btn ${textSizeKey() === t[0] ? 'on' : ''}" style="cursor:pointer"><input type="radio" name="tsz" value="${t[0]}" ${textSizeKey() === t[0] ? 'checked' : ''} hidden> ${t[1]}</label>`).join('')}</div></div>
   <div class="card" id="tabs-card"></div>
   <div class="card" id="cats-card"></div>
@@ -2928,7 +3020,7 @@ function renderSettings() {
     <textarea id="mw-extra" rows="2" style="max-width:640px" placeholder="for example: kangaroo, wild boar, mortadella">${esc(S.settings.meat_words_extra || '')}</textarea></div>
   <div class="card"><h2>Ingredient norms (for the salt and fat analysis)</h2>
     <p class="help">Typical salt and fat content (% by weight), the weight of one item (g), and the salt % to use when the ingredient is a made-up liquid (for example a stock cube dissolved in water), matched on the words in an ingredient's name; the longest match wins. They are everyday approximations: replace any of them with the figures from your own packs. An ingredient with a Salt % or Fat % typed in the recipe editor ignores this table.</p>
-    <div style="max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:8px;max-width:760px"><table class="edit" id="n-grid" style="margin:0"></table></div>
+    <div style="max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:8px;max-width:860px"><table class="edit" id="n-grid" style="margin:0"></table></div>
     <p><button class="btn small" id="n-add">＋ Add row</button> <button class="btn small" id="n-reset">Reset to the built-in list</button></p></div>
   </div><div class="stab" data-st="unk">
   <div class="card"><h2>Ingredients not in the list</h2><div id="unk-list"></div></div>
@@ -2979,10 +3071,10 @@ function renderSettings() {
   $('#fl-add').onclick = () => { flags.unshift({ cat: 'enhancer', kw: '', why: '', sub: '' }); fg(); };
   $('#fl-reset').onclick = async () => { if (await confirmBox('<h3>Reset the ingredient flags?</h3><p>Your changes to this list are replaced by the built-in list when you press Save settings.</p>', 'Reset', true)) { flags = clone(UPF_DEFAULT); fg(); } };
   let norms = clone(getNorms()), cu = clone(countUnits());
-  const ng = () => { const c = (k, f, w) => `<td><input data-n="${k}" data-f="${f}" inputmode="decimal" value="${norms[k][f] == null ? '' : norms[k][f]}" style="width:${w}px"></td>`; $('#n-grid').innerHTML = '<thead><tr><th>Words in the name</th><th>Salt %</th><th>Fat %</th><th>Each (g)</th><th title="Salt % when it is a made-up liquid">Liquid salt %</th><th></th></tr></thead><tbody>' + norms.map((n, k) => `<tr><td><input data-n="${k}" data-f="match" value="${esc(n.match || '')}" style="width:170px"></td>${c(k, 'salt', 64)}${c(k, 'fat', 64)}${c(k, 'each', 64)}${c(k, 'liquid', 64)}<td><button class="x" data-nd="${k}" title="Remove">×</button></td></tr>`).join('') + '</tbody>'; };
+  const ng = () => { const c = (k, f, w) => `<td><input data-n="${k}" data-f="${f}" inputmode="decimal" value="${norms[k][f] == null ? '' : norms[k][f]}" style="width:${w}px"></td>`; $('#n-grid').innerHTML = '<thead><tr><th>Words in the name</th><th>Salt %</th><th>Fat %</th><th>Each (g)</th><th title="Salt % when it is a made-up liquid">Liquid salt %</th><th>Note</th><th></th></tr></thead><tbody>' + norms.map((n, k) => `<tr><td><input data-n="${k}" data-f="match" value="${esc(n.match || '')}" style="width:170px"></td>${c(k, 'salt', 64)}${c(k, 'fat', 64)}${c(k, 'each', 64)}${c(k, 'liquid', 64)}<td><input data-n="${k}" data-f="note" value="${esc(n.note || '')}" style="width:160px" placeholder="where the figures came from"></td><td><button class="x" data-nd="${k}" title="Remove">×</button></td></tr>`).join('') + '</tbody>'; };
   const cg = () => { $('#cu-grid').innerHTML = '<thead><tr><th>Unit</th><th>Grams each</th><th></th></tr></thead><tbody>' + Object.keys(cu).map(k => `<tr><td><input data-ck="${esc(k)}" value="${esc(k)}"></td><td><input data-cv="${esc(k)}" inputmode="decimal" value="${cu[k]}"></td><td><button class="x" data-cd="${esc(k)}" title="Remove">×</button></td></tr>`).join('') + '</tbody>'; };
   ng(); cg();
-  $('#n-grid').onchange = e => { const el = e.target, k = +el.dataset.n; if (isNaN(k)) return; const f = el.dataset.f; if (f === 'match') norms[k].match = el.value.trim().toLowerCase(); else { const x = parseFloat(String(el.value).replace(',', '.')); if (el.value.trim() === '' || isNaN(x)) delete norms[k][f]; else norms[k][f] = x; } };
+  $('#n-grid').onchange = e => { const el = e.target, k = +el.dataset.n; if (isNaN(k)) return; const f = el.dataset.f; if (f === 'match') norms[k].match = el.value.trim().toLowerCase(); else if (f === 'note') { const t = el.value.trim(); if (t) norms[k].note = t; else delete norms[k].note; } else { const x = parseFloat(String(el.value).replace(',', '.')); if (el.value.trim() === '' || isNaN(x)) delete norms[k][f]; else norms[k][f] = x; } };
   $('#n-grid').onclick = e => { const b = e.target.closest('[data-nd]'); if (b) { norms.splice(+b.dataset.nd, 1); ng(); } };
   $('#n-add').onclick = () => { norms.unshift({ match: '', salt: null }); ng(); };
   $('#n-reset').onclick = async () => { if (await confirmBox('<h3>Reset the ingredient norms?</h3><p>Your changes to this list and to the counting units are replaced by the built-in values when you press Save settings.</p>', 'Reset', true)) { norms = clone(DEFAULT_NORMS); cu = clone(DEFAULT_COUNT_UNITS); ng(); cg(); } };
@@ -3006,6 +3098,7 @@ function renderSettings() {
   $('#d-sync').onclick = async () => { await syncNow(); render(); toast('Synced'); };
   $('#d-status').onclick = showDiag;
   $('#d-signin').onclick = async () => { try { await Drive.signIn(); await syncNow(); render(); } catch (e) { toast('Sign-in did not complete: ' + (e.message || e), true); } };
+  $('#wiz-on').onchange = e => { try { localStorage.setItem('rb:wiz', e.target.checked ? 'on' : 'off'); } catch (x) {} toast(e.target.checked ? 'The wizard will ask about new ingredients' : 'The wizard is off on this device'); };
   $$('input[name=tsz]').forEach(el => el.onchange = () => { try { localStorage.setItem('rb:ts', el.value); } catch (e) {} applyTextSize(el.value); $$('#ts-row label').forEach(l => l.classList.toggle('on', l.querySelector('input').checked)); toast('Text size: ' + (TEXT_SIZES.find(t => t[0] === el.value) || [])[1]); });
   $('#d-check').onclick = checkSources;
   drawUnkList(); drawZeroList();
