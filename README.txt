@@ -1,5 +1,8 @@
-Recipe Book v3.30.0 (web, Google Drive)
+Recipe Book v3.30.1 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.30.1
+- Ticking Method step 1 during a make warns if any ingredient (Step 0, mise en place) is still unticked, naming them; you can tick the step anyway or go back.
 
 New in 3.30.0
 - Sausages made: during a make of a recipe with a curing period, a Sausages made card sits under the Method. Add sausages (labels A to Z, date added automatically), type each initial weight and see its target (the recipe's cured %, 70 by default) straight away, with a note per sausage.
