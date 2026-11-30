@@ -1,5 +1,8 @@
-Recipe Book v3.26.0 (web, Google Drive)
+Recipe Book v3.26.1 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.26.1
+- Fix for loading stalling part-way: every Drive read now times out after 25 s, retries on rate-limit/5xx errors with backoff, and a stuck sign-in popup gives up after 45 s. Recipes are fetched 4 at a time, the status shows 'Loading from Drive... (n of N)', the list refreshes as files arrive, and any file that cannot be read is named in the Drive status panel.
 
 New in 3.26.0
 - Total Weight is now the first large line at the top right, above Salt and Fat, and is no longer repeated in the Fat text (which now ends "total fat X g").

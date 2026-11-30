@@ -265,7 +265,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.26.0';
+const VERSION = '3.26.1';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -290,9 +290,18 @@ const GoogleDrive=(()=>{const SC='https://www.googleapis.com/auth/drive.file',AP
  function request(){const o={};o.p=new Promise((res,rej)=>{o.res=res;o.rej=rej});pend=o;o.p.then(()=>{pend=null},()=>{pend=null});const h=hintObj();note('asking Google for a new sign-in token (account remembered: '+(h.hint?'yes':'no')+')');tc.requestAccessToken({prompt:'',...h});return o.p}
  function token(){if(tok&&Date.now()<exp)return Promise.resolve(tok);if(pend)return pend.p;if(!tc)return load().then(()=>token());return request()}
  let cool=0;
- async function api(url,opt={}){const go=async t=>{try{return await fetch(url,{...opt,headers:{...(opt.headers||{}),Authorization:'Bearer '+t},cache:'no-store'})}catch(e){throw err('net',e.message)}};
-  let r=await go(await token());if(r.status===401){tok=null;try{localStorage.removeItem('rb2:tok')}catch(e){}r=await go(await token())}
-  if(!r.ok)throw err(r.status===401||r.status===403?'auth':'http','Drive '+r.status+' '+(await r.text()).slice(0,200),r.status);return r}
+ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+ const tokT=()=>Promise.race([token(),new Promise((_,rej)=>setTimeout(()=>rej(err('auth','sign-in timed out (popup blocked or closed?)')),45000))]);
+ async function api(url,opt={}){const isGet=!opt.method||opt.method==='GET';
+  const go=async t=>{const ac=isGet&&typeof AbortController!=='undefined'?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),25000):0;
+   try{return await fetch(url,{...opt,...(ac?{signal:ac.signal}:{}),headers:{...(opt.headers||{}),Authorization:'Bearer '+t},cache:'no-store'})}catch(e){throw err('net',e&&e.name==='AbortError'?'timed out after 25 s':e.message)}finally{if(tm)clearTimeout(tm)}};
+  let r,tries=0;
+  for(;;){r=await go(await tokT());
+   if(r.status===401){tok=null;try{localStorage.removeItem('rb2:tok')}catch(e){}r=await go(await tokT())}
+   let rl=false;if(r.status===403){try{rl=/rateLimit|quota/i.test(await r.clone().text())}catch(e){}}
+   if(isGet&&(r.status===429||r.status>=500||rl)&&tries<4){tries++;note('Drive '+r.status+', retrying ('+tries+')');await sleep(600*Math.pow(2,tries)+Math.random()*400);continue}
+   break}
+  if(!r.ok)throw err(r.status===401||(r.status===403&&!/rateLimit|quota|fileNotDownloadable/i.test(await r.clone().text()))?'auth':'http','Drive '+r.status+' '+(await r.text()).slice(0,200),r.status);return r}
  const jq=u=>api(u).then(r=>r.json()),enc=encodeURIComponent;
  async function mk(name,parent){const r=await api(API+'/files?fields=id',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mimeType:'application/vnd.google-apps.folder',...(parent?{parents:[parent]}:{})})});return (await r.json()).id}
  let fp=null,dg=null;const wlog=[];const note=(m)=>{wlog.push(new Date().toLocaleTimeString('en-GB')+' '+m);if(wlog.length>14)wlog.shift()};
@@ -372,8 +381,15 @@ const Store={get:p=>FS[p]?FS[p].v:undefined,keys:pre=>Object.keys(FS).filter(k=>
  del(p){delete FS[p];const i=Q.findIndex(q=>q.p===p);if(i>=0)Q.splice(i,1);Q.push({p,op:'del'});persist();flushQ();catHook(p)}};
 async function flushQ(){if(busy)return;busy=true;if(Drive.warm)Drive.warm();try{while(Q.length){setStat('saving');const q=Q[0];if(q.op==='put'){const e=FS[q.p];if(e){const m=await Drive.put(q.p,isJ(q.p)?JSON.stringify(e.v):e.v);if(FS[q.p]===e)e.m=m}}else await Drive.del(q.p);const i=Q.indexOf(q);if(i>=0)Q.splice(i,1);persist()}setStat('synced')}catch(e){setStat(e&&e.code==='auth'?'signin':'offline')}busy=false}
 let pullErr=[],pullAt=0;
+let pullProg='';
 async function pull(){try{const L=await Drive.list(),seen={};let ch=false;pullErr=[];
- for(const f of L){seen[f.path]=1;if(f.path==='catalogue.csv'||f.path==='originals.csv')continue;if(Q.some(q=>q.p===f.path))continue;const c=FS[f.path];if(!c||c.m<f.modified){try{const t=await Drive.get(f.path);FS[f.path]={v:isJ(f.path)?JSON.parse(t):t,m:f.modified};ch=true}catch(e){if(e&&e.code==='auth')throw e;pullErr.push(f.path+': '+(e&&e.message||e))}}}
+ const todo=[];for(const f of L){seen[f.path]=1;if(f.path==='catalogue.csv'||f.path==='originals.csv')continue;if(Q.some(q=>q.p===f.path))continue;const c=FS[f.path];if(!c||c.m<f.modified)todo.push(f)}
+ let done=0,fatal=null;const total=todo.length,upd=()=>{pullProg=total?' ('+done+' of '+total+')':'';const e=document.getElementById('sync');if(e&&stat==='loading')e.textContent='Loading from Drive\u2026'+pullProg};upd();
+ let lastR=0;
+ const one=async f=>{try{const t=await Drive.get(f.path);FS[f.path]={v:isJ(f.path)?JSON.parse(t):t,m:f.modified};ch=true}catch(e){if(e&&e.code==='auth'){fatal=e;return}pullErr.push(f.path+': '+(e&&e.message||e))}done++;upd();
+  if(ch&&Date.now()-lastR>2500&&typeof load==='function'&&!dirty&&!(V&&V.edit)){lastR=Date.now();try{persist();await load();render()}catch(x){}}};
+ const q=todo.slice();await Promise.all([0,1,2,3].map(async()=>{while(q.length&&!fatal){await one(q.shift())}}));
+ pullProg='';if(fatal)throw fatal;
  for(const p of Object.keys(FS))if(!seen[p]&&!Q.some(q=>q.p===p)&&Date.now()-(FS[p].m||0)>6e5){delete FS[p];ch=true}persist();pullAt=Date.now();if(stat!=='saving')setStat(pullErr.length?'warn':'synced');return ch}catch(e){setStat(e&&e.code==='auth'?'signin':'offline');return false}}
 
 Store.putMany=function(puts,dels){dels.forEach(p=>{delete FS[p];const i=Q.findIndex(q=>q.p===p);if(i>=0)Q.splice(i,1);Q.push({p,op:'del'})});puts.forEach(([p,v])=>{FS[p]={v,m:Date.now()};const i=Q.findIndex(q=>q.p===p);if(i>=0)Q.splice(i,1);Q.push({p,op:'put'})});persist();flushQ();if(puts.length||dels.length)catHook('recipes/')};
