@@ -276,7 +276,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.31.1';
+const VERSION = '3.33.0';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -795,7 +795,8 @@ async function openFile(path, folder) {
 }
 
 /* ---- reading .txt / .docx / .pdf in the browser (libraries load only when needed) ---- */
-const LIBS = { jszip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', pdfw: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js' };
+const LIBS = { jszip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', pdfw: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
+  tess: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js', tessLang: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int' };
 const loadScript = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load the reader for this file type. Check you are online.')); document.head.appendChild(s); });
 function decodeText(buf) {
   const b = new Uint8Array(buf);
@@ -836,20 +837,144 @@ async function pdfText(buf) {
   }
   return out;
 }
+/* OCR START */
+/* ---- text recognition (OCR) for photos and scanned PDFs; Tesseract is loaded only when needed ---- */
+const IMG_EXT = ['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.heic', '.heif'];
+function progressToast(msg) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t);
+  return { set(m) { t.textContent = m; }, done() { t.remove(); } };
+}
+async function fileToCanvas(file) {
+  let src;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (e) {
+    src = await new Promise((res, rej) => {
+      const u = URL.createObjectURL(file), im = new Image();
+      im.onload = () => { URL.revokeObjectURL(u); res(im); };
+      im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('that picture could not be opened here (iPhone HEIC photos need converting to JPG first)')); };
+      im.src = u;
+    });
+  }
+  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0);
+  if (src.close) src.close();
+  return c;
+}
+function prepCanvas(src) {   // a good size for OCR, in grey, with the contrast stretched
+  const long = Math.max(src.width, src.height);
+  let k = 1; if (long > 2600) k = 2600 / long; else if (long < 1400) k = Math.min(2, 1400 / long);
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(src.width * k)); c.height = Math.max(1, Math.round(src.height * k));
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height);
+  const im = g.getImageData(0, 0, c.width, c.height), d = im.data, hist = new Uint32Array(256), n = d.length / 4;
+  for (let i = 0; i < d.length; i += 4) { const y = ((d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000) | 0; d[i] = y; hist[y]++; }
+  let lo = 0, hi = 255, acc = 0;
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n * 0.01) { lo = v; break; } }
+  acc = 0; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= n * 0.01) { hi = v; break; } }
+  if (hi - lo < 40) { lo = 0; hi = 255; }
+  const sc = 255 / (hi - lo);
+  for (let i = 0; i < d.length; i += 4) { const v = Math.max(0, Math.min(255, ((d[i] - lo) * sc) | 0)); d[i] = d[i + 1] = d[i + 2] = v; }
+  g.putImageData(im, 0, 0); return c;
+}
+function rotCanvas(c, deg) {
+  const r = document.createElement('canvas'), q = deg % 180 !== 0; r.width = q ? c.height : c.width; r.height = q ? c.width : c.height;
+  const g = r.getContext('2d'); g.translate(r.width / 2, r.height / 2); g.rotate(deg * Math.PI / 180); g.drawImage(c, -c.width / 2, -c.height / 2); return r;
+}
+async function pdfPageCanvases(buf, max) {   // the pages of a scanned PDF as pictures (pdf.js is already loaded by pdfText)
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise, out = [];
+  for (let i = 1; i <= Math.min(doc.numPages, max); i++) {
+    const pg = await doc.getPage(i), v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: 2000 / Math.max(v0.width, v0.height) });
+    const c = document.createElement('canvas'); c.width = Math.round(v.width); c.height = Math.round(v.height);
+    await pg.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; out.push(c);
+  }
+  return { canvases: out, total: doc.numPages };
+}
+function ocrClean(t) {   // typical recognition slips in recipes
+  return String(t).replace(/\u00AD/g, '').replace(/\uFB01/g, 'fi').replace(/\uFB02/g, 'fl')
+    .replace(/(\d)\s*[_~]\s*(\d)/g, '$1\u2013$2')
+    .replace(/^[eo\u00BB\u00AB\u00A9\u00AE\u2022\u00B7*\u00B0]\s+(?=[\d\u00BC\u00BD\u00BE\u2153\u2154])/, '')
+    .replace(/^[lI|]\s+(?=(?:tsp|tbsp|tbs|cups?|g|kg|ml|oz|lb|cloves?|pinch|small|large|medium|bunch|tin|can)\b)/, '1 ')
+    .replace(/\s+/g, ' ').trim();
+}
+function ocrPageText(data, unsure) {   // lines and paragraphs from Tesseract's result; drops margin specks and notes uncertain numbers
+  const out = [];
+  (data.blocks || []).forEach(b => (b.paragraphs || []).forEach(p => {
+    (p.lines || []).forEach(l => {
+      const ws = (l.words || []).slice();
+      while (ws.length && ws[ws.length - 1].confidence < 60 && ws[ws.length - 1].text.length <= 3) ws.pop();
+      while (ws.length && ws[0].confidence < 40 && ws[0].text.length <= 2) ws.shift();
+      if (!ws.length) return;
+      if (ws.reduce((a, w) => a + w.confidence, 0) / ws.length < 35) return;
+      const t = ocrClean(ws.map(w => w.text).join(' ')); if (!t) return;
+      if (ws.some(w => /\d/.test(w.text) && w.confidence < 88)) unsure.push(t);
+      out.push(t);
+    });
+    out.push('');
+  }));
+  return out.join('\n');
+}
+async function ocrCanvases(canvases, say) {
+  if (!window.Tesseract) { say('Loading the text reader (first time only)…'); await loadScript(LIBS.tess); }
+  let page = 0;
+  const worker = await Tesseract.createWorker('eng', 1, {
+    langPath: LIBS.tessLang, gzip: true,
+    logger: m => {
+      if (m.status === 'recognizing text') say('Reading ' + (canvases.length > 1 ? 'page ' + (page + 1) + ' of ' + canvases.length : 'the picture') + ': ' + Math.round(m.progress * 100) + '%');
+      else if (/load|initiali/.test(m.status)) say('Loading the text reader (first time only)…');
+    }
+  });
+  try {
+    const texts = [], unsure = []; let confSum = 0;
+    for (; page < canvases.length; page++) {
+      let best = null;
+      for (const deg of [0, 90, 270, 180]) {   // the other ways up are tried only when the first read is poor (a sideways photo)
+        const r = (await worker.recognize(deg ? rotCanvas(canvases[page], deg) : canvases[page])).data;
+        if (!best || r.confidence > best.confidence) best = r;
+        if (best.confidence >= 60) break;
+      }
+      confSum += best.confidence; texts.push(ocrPageText(best, unsure));
+    }
+    return { text: texts.join('\n\n'), unsure, conf: confSum / canvases.length };
+  } finally { try { await worker.terminate(); } catch (e) { /* ignore */ } }
+}
+function flagUnsure(parsed, lines) {   // highlight the ingredient lines whose numbers the reader was unsure of
+  let n = 0;
+  (lines || []).forEach(L => IMP.parseIngredientLine(L).forEach(x => {
+    if (!x.hasAmount) return;
+    const hit = parsed.ingredients.find(i => i.name === x.name && i.amount === x.amount && !/photo reader/.test(i._flag || ''));
+    if (hit) { hit._flag = (hit._flag ? hit._flag + '; ' : '') + 'the photo reader was unsure of the amount: check it against the picture'; n++; }
+  }));
+  return n;
+}
+/* OCR END */
+
 async function extractFile(file) {
   const ext = (file.name.match(/\.[^.]+$/) || [''])[0].toLowerCase();
   if (file.size > 30 * 1024 * 1024) throw new Error('that file is bigger than 30 MB');
   if (!file.size) throw new Error('that file is empty');
-  const buf = await file.arrayBuffer(); let text;
+  const buf = await file.arrayBuffer(); let text, ocr = null, img = '';
+  const noText = 'no readable text was found. Try a sharper, well-lit photo taken straight on to the page';
   if (['.txt', '.text', '.md'].includes(ext)) text = decodeText(buf);
   else if (ext === '.docx') text = await docxText(buf);
   else if (ext === '.pdf') {
     text = await pdfText(buf);
-    if (text.replace(/\s/g, '').length < 40) throw new Error('that PDF has no readable text in it (it is probably a scan or a photo). Recipe Book cannot read scanned pages; if you have a text version, import that instead');
-  } else throw new Error('Recipe Book can import .txt, .docx and .pdf files, not "' + ext + '"');
+    if (text.replace(/\s/g, '').length < 40) {   // a scan or a photo saved as PDF: read the pages as pictures
+      const pt = progressToast('This PDF is a scan: reading the pages as pictures…');
+      try {
+        const pc = await pdfPageCanvases(buf, 6);
+        ocr = await ocrCanvases(pc.canvases.map(prepCanvas), m => pt.set(m)); text = ocr.text;
+        if (pc.total > 6) ocr.note = 'Only the first 6 of ' + pc.total + ' pages were read.';
+      } finally { pt.done(); }
+      if (text.replace(/\s/g, '').length < 25) throw new Error(noText);
+    }
+  } else if (IMG_EXT.includes(ext)) {
+    const pt = progressToast('Preparing the picture…');
+    try { ocr = await ocrCanvases([prepCanvas(await fileToCanvas(file))], m => pt.set(m)); text = ocr.text; img = URL.createObjectURL(file); }
+    finally { pt.done(); }
+    if (text.replace(/\s/g, '').length < 25) throw new Error(noText);
+  } else throw new Error('Recipe Book can import .txt, .docx and .pdf files and photos (.jpg, .png), not "' + ext + '"');
   if (!text.trim()) throw new Error('no text was found in that file');
   const token = 'f' + Date.now() + Math.random().toString(36).slice(2, 8); pendingFiles[token] = { file };
-  return { token, name: file.name, text };
+  return { token, name: file.name, text, ocr, img };
 }
 
 /* ---- start-up, sync and the welcome screen ---- */
@@ -2549,9 +2674,15 @@ const IMP = (() => {
       hasAmount = true;
       let rest = lead.rest.replace(/^\s*/, '');
       let lo = lead.lo, hi = lead.hi;
-      const pm = rest.match(/^\(([^)]+)\)\s*([A-Za-z]+)\b/);   // "1 (14-oz) can tomatoes"
+      const xm = rest.match(new RegExp('^(?:x|\\u00D7)\\s*(' + NUM + ')\\s*([A-Za-z]+)\\.?\\s+(?:(tins?|cans?|packets?|packs?|jars?|bottles?|cartons?|pots?|tubs?|blocks?|bags?|balls?)\\b\\s*)?(?:of\\s+)?', 'i'));   // "2 x 400g tins tomatoes"
+      const xu = xm && unitOf(xm[2]), xs = xm ? parseNum(xm[1]) : NaN;
+      if (xm && xu && METRIC.has(xu) && !isNaN(xs)) {
+        notes.push(round3(lo) + ' x ' + round3(xs) + ' ' + xu + (xm[3] ? ' ' + xm[3].toLowerCase() : ''));
+        lo = lo * xs; if (hi != null) hi = hi * xs; unit = xu; rest = rest.slice(xm[0].length);
+      }
+      const pm = unit ? null : rest.match(/^\(([^)]+)\)\s*([A-Za-z]+)\b/);   // "1 (14-oz) can tomatoes"
       if (pm && unitOf(pm[2])) { notes.push(pm[1].trim()); unit = unitOf(pm[2]); rest = rest.slice(pm[0].length); }
-      else {
+      else if (!unit) {
         const um = rest.match(/^([A-Za-z]+\.?)(?=\s|$|[(),/;:]|[–—-]\d)/);
         if (um && unitOf(um[1])) { unit = unitOf(um[1]); rest = rest.slice(um[0].length); }
       }
@@ -2699,11 +2830,19 @@ const IMP = (() => {
     while (out.length && out[0] === '') out.shift();
     while (out.length && out[out.length - 1] === '') out.pop();
 
-    // title: first real line
-    let title = '', ti = out.findIndex(l => l !== '' && !RX.ingHead.test(l) && !RX.methodHead.test(l) && l.length >= 3);
-    if (ti >= 0) {
-      title = out[ti].replace(/\s*[–—|:-]\s*(?:what|how|why|everything|the (?:best|easiest|ultimate)|my|a (?:simple|easy))\b.*$/i, '').replace(/\s+recipe$/i, '').trim();
-      out.splice(ti, 1);
+    // title: the first real line, but only if it is not a heading (Ingredients, Method...) or an ingredient line;
+    // otherwise the name is left empty and importText() takes it from the file name
+    let title = '';
+    const f0 = out.findIndex(l => l !== '');
+    if (f0 >= 0) {
+      const l0 = out[f0];
+      const isHead = RX.ingHead.test(l0) || RX.methodHead.test(l0) || RX.notesHead.test(l0) || RX.tableHead.test(l0);
+      const po = parseOne(l0);
+      const ingLike = po.hasAmount && (po.unit !== '' || l0.length >= 40 || /^\d+\s+(?:x|\u00D7)\s/i.test(l0));
+      if (!isHead && !ingLike && l0.length >= 3) {
+        title = l0.replace(/\s*[–—|:-]\s*(?:what|how|why|everything|the (?:best|easiest|ultimate)|my|a (?:simple|easy))\b.*$/i, '').replace(/\s+recipe$/i, '').trim();
+        out.splice(f0, 1);
+      }
     }
 
     // sections
@@ -2813,6 +2952,19 @@ const IMP = (() => {
     return { name: tidy(title), ingredients, steps, notes: notes.filter(Boolean).join('\n\n'), dropped, warnings, mode: 'rules' };
   }
 
+  /* ---------- recipe name from the file name ---------- */
+  function nameFromFile(fn) {
+    let n = String(fn || '').replace(/^.*[\\/]/, '').replace(/\.[A-Za-z0-9]{1,5}$/, '');
+    n = n.replace(/%20/g, ' ').replace(/[_]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2');
+    if (!/\s/.test(n.trim())) n = n.replace(/-+/g, ' ');           // lv-laurent-vettraino -> words
+    n = n.replace(/\s+-\s+/g, ' - ').replace(/\s+/g, ' ').trim();
+    const tail = /[\s\-]*(?:\(\d+\)|\[\d+\]|v(?:er(?:sion)?)?\.?\s*\d+(?:[.\-]\d+)*|copy(?:\s*\d+)?|final|latest|new|old|draft|edited|revised|rev\s*\d+|\d{1,2})$/i;
+    for (let g = 0; g < 4 && tail.test(n) && n.replace(tail, '').trim().length >= 3; g++) n = n.replace(tail, '').trim();
+    n = n.replace(/^(?:copy of|recipe for|recipe[:\s-]+)\s*/i, '').replace(/\s+recipe$/i, '').trim();
+    if (n.length < 3 || /^(?:document|doc|untitled|download(?:ed)?|scan(?:ned)?|image|img|photo|file|recipe|recipes|new|text|page|print|pasted text)\s*\d*$/i.test(n) || /^[\d\s\-.]+$/.test(n) || /^[0-9a-f]{12,}$/i.test(n)) return '';
+    return n.charAt(0).toUpperCase() + n.slice(1);
+  }
+
   /* ---------- guesses that depend on the tabs the user has ---------- */
   function guessTab(p, ctx) {
     const ids = new Set(ctx.tabs.map(t => t.id)), title = p.name.toLowerCase();
@@ -2868,7 +3020,7 @@ const IMP = (() => {
     const w = String(str || '').split(/[,;\n]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
     EXTRA_RX = w.length ? new RegExp('\\b(?:' + w.map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'i') : null;
   }
-  return { parse, finish, reKinds, parseIngredientLine, parseNum, kindFor, setMeatExtra };
+  return { parse, finish, reKinds, parseIngredientLine, parseNum, kindFor, setMeatExtra, nameFromFile };
 })();
 /* PARSER END */
 
@@ -2883,9 +3035,10 @@ function impCtx() {
 function impCardHTML() {
   const im = V.imp;
   if (!im) return `<div class="card" id="imp-card"><h2>📄 Import from a file</h2>
-    <div class="dropzone" id="imp-drop">Drop a <b>.pdf</b>, <b>.docx</b> or <b>.txt</b> recipe here, or
-      <button class="btn small" id="imp-choose">Choose file…</button> <button class="btn small" id="imp-paste">Paste text…</button>
-      <input type="file" id="imp-file" accept=".pdf,.docx,.txt,.text,.md" hidden></div>
+    <div class="dropzone" id="imp-drop">Drop a <b>.pdf</b>, <b>.docx</b>, <b>.txt</b> or a <b>photo</b> (.jpg, .png) of a recipe here, or
+      <button class="btn small" id="imp-choose">Choose file…</button> <button class="btn small" id="imp-photo">📷 Photo…</button> <button class="btn small" id="imp-paste">Paste text…</button>
+      <input type="file" id="imp-file" accept=".pdf,.docx,.txt,.text,.md,.jpg,.jpeg,.png,.webp,.bmp,.gif,.heic,.heif,image/*" hidden>
+      <input type="file" id="imp-photo-file" accept="image/*" capture="environment" hidden></div>
     ${smartOK() ? `<p class="row-inline" style="margin:10px 0 0"><label><input type="radio" name="imp-mode" value="rules" ${smartOn() ? '' : 'checked'} style="width:auto"> Standard (read on this computer)</label>
       <label><input type="radio" name="imp-mode" value="smart" ${smartOn() ? 'checked' : ''} style="width:auto"> Smart (Claude reads it; the text is sent to Anthropic)</label></p>` : ''}
     <p class="help">Recipe Book turns the file into a draft below. You check it, change anything you like, then Save.</p></div>`;
@@ -2905,6 +3058,8 @@ function bindImport() {
     $('#imp-choose').onclick = () => $('#imp-file').click();
     $('#imp-file').onchange = e => { const f = e.target.files[0]; if (f) importFile(f); };
     $('#imp-paste').onclick = importPasteDialog;
+    $('#imp-photo').onclick = () => $('#imp-photo-file').click();
+    $('#imp-photo-file').onchange = e => { const f = e.target.files[0]; if (f) importFile(f); };
     ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
     ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
     drop.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) importFile(f); });
@@ -2919,18 +3074,18 @@ function bindImport() {
 function toggleOrig() {
   let p = $('#origpane'); if (p) { p.remove(); return; }
   p = document.createElement('div'); p.id = 'origpane'; p.className = 'noprint';
-  p.innerHTML = '<div class="ophead"><b>Original text</b><span class="muted">' + esc(V.imp.name) + '</span><button class="btn small" id="op-close">✕ Close</button></div><pre>' + esc(V.imp.text) + '</pre>';
+  p.innerHTML = '<div class="ophead"><b>Original text</b><span class="muted">' + esc(V.imp.name) + '</span><button class="btn small" id="op-close">✕ Close</button></div>' + (V.imp.img ? '<img src="' + V.imp.img + '" alt="the photo" style="max-width:100%;display:block;margin:0 0 10px">' : '') + '<pre>' + esc(V.imp.text) + '</pre>';
   document.body.appendChild(p); $('#op-close').onclick = () => p.remove();
 }
 async function importFile(file) {
   const ext = (file.name.match(/\.[^.]+$/) || [''])[0].toLowerCase();
-  if (!['.pdf', '.docx', '.txt', '.text', '.md'].includes(ext)) { toast('Recipe Book can import .pdf, .docx and .txt files', true); return; }
+  if (!['.pdf', '.docx', '.txt', '.text', '.md'].concat(IMG_EXT).includes(ext)) { toast('Recipe Book can import .pdf, .docx and .txt files and photos (.jpg, .png)', true); return; }
   toast('Reading ' + file.name + '…');
   let ex;
   try {
     ex = await extractFile(file);
   } catch (e) { toast(e.message, true); return; }
-  await importText(ex.text, { name: ex.name, token: ex.token });
+  await importText(ex.text, { name: ex.name, token: ex.token, ocr: ex.ocr, img: ex.img });
 }
 async function importPasteDialog() {
   const p = modal('<h3>Paste a recipe</h3><p class="help">Copy the recipe from a web page or document and paste it here.</p><textarea id="imp-paste-text" rows="12" style="width:100%" placeholder="Title, ingredients, method…"></textarea>',
@@ -2959,11 +3114,19 @@ async function importText(text, meta) {
     catch (e) { toast('Smart import did not work (' + e.message + '). The standard import was used instead.', true); }
   }
   if (!parsed) parsed = IMP.parse(text);
+  if (!parsed.name && meta.token) {   // the text has no title line: the file name is the recipe name
+    const fn = IMP.nameFromFile(meta.name);
+    if (fn) { parsed.name = fn; parsed.warnings = (parsed.warnings || []).concat('The recipe name was taken from the file name (' + meta.name + ') because the text has no title line.'); }
+  }
+  if (meta.ocr) {
+    const n = flagUnsure(parsed, meta.ocr.unsure);
+    parsed.warnings = (parsed.warnings || []).concat('Read from ' + (meta.img ? 'a photo' : 'a scanned PDF') + ' by text recognition (' + Math.round(meta.ocr.conf) + '% sure overall). Check every amount against the original, especially \u00BD, \u00BC and \u00BE, which are often misread.' + (n ? ' The ' + n + ' amount' + (n === 1 ? '' : 's') + ' the reader was unsure of ' + (n === 1 ? 'is' : 'are') + ' highlighted.' : '') + (meta.ocr.note ? ' ' + meta.ocr.note : ''));
+  }
   const fin = IMP.finish(parsed, ctx, {});
   const nm = (fin.draft.name || '').toLowerCase();
   const dupe = nm && [].concat(S.recipes, S.trash || []).some(r => String(r.name || '').toLowerCase() === nm) ? fin.draft.name : '';
   V.page = 'new'; V.draft = fin.draft; dirty = true;
-  V.imp = { name: meta.name, token: meta.token || '', text, mode, guesses: fin.guesses, flagged: fin.flagged, dropped: parsed.dropped || [], warnings: parsed.warnings || [], keep: !!meta.token, dupe };
+  V.imp = { name: meta.name, token: meta.token || '', img: meta.img || '', text, mode, guesses: fin.guesses, flagged: fin.flagged, dropped: parsed.dropped || [], warnings: parsed.warnings || [], keep: !!meta.token, dupe };
   if (!fin.draft.ingredients.length) toast('No ingredients were found in that text. Check the original text, or fill them in by hand.', true);
   render();
 }

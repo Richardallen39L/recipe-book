@@ -1,5 +1,16 @@
-Recipe Book v3.31.1 (web, Google Drive)
+Recipe Book v3.33.0 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.33.0
+- Import from file now reads photos: drop or choose a .jpg, .png, .webp or .bmp picture of a recipe (or press Photo... on a phone to take one). The text is read on your own device with Tesseract, then goes through the same draft screen as any other file. The first use downloads the reader (about 3 MB plus its engine) from the internet; later uses are mostly cached.
+- Scanned PDFs (pages that are pictures, with no text) are read the same way instead of being refused; the first 6 pages are used.
+- A photo taken sideways or upside down is turned and re-read automatically when the first read is poor.
+- Amounts the reader was unsure of (typically a misread half or quarter sign) are highlighted with the usual warning, and the draft says how sure the reader was overall. Show the original text now also shows the photo beside the recognised text.
+- Keep a copy of the file in Drive works for photos too.
+
+New in 3.32.0
+- Import from file is better at names: a recipe file that starts with "Ingredients" (or any heading) no longer takes its first ingredient as the recipe name. If the text has no title line, the recipe is named from the file name (underscores and dashes become spaces; trailing version or copy markers such as v2, (1), copy, final are dropped; generic names such as Document1 or download are ignored). A title line in the text still wins when there is one. A note on the import screen says when the name came from the file name.
+- "2 x 400g tins tomatoes" is now read as 800 g tomatoes (the note keeps "2 x 400 g tins").
 
 New in 3.31.1
 - Past dates are now sent to Google Calendar as well, so a make recorded after the fact can be caught up with all its weigh-in and ready dates.
