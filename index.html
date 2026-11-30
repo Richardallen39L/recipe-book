@@ -22,6 +22,12 @@ body{font:calc(15px*var(--ts,1))/1.45 "Segoe UI",system-ui,sans-serif;color:var(
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 [hidden]{display:none!important}
+.form-grid input,.form-grid select{font-size:calc(15px*var(--ts,1))!important;line-height:1.3}
+.edflags{display:flex;gap:30px;flex-wrap:wrap;margin:0 0 14px;padding:11px 16px;background:var(--accent-soft);border:1px solid var(--accent);border-radius:9px}
+.edflags label.chk{display:flex;align-items:center;gap:10px;font-size:calc(17px*var(--ts,1));font-weight:600;cursor:pointer;color:inherit;text-transform:none;letter-spacing:0}
+.edflags label.chk input{width:22px;height:22px;margin:0;flex:none;cursor:pointer}
+.edcure{margin:0 0 14px;padding:10px 16px 4px;background:#fdf1e3;border:1px solid #e0a65c;border-left:7px solid #d9822b;border-radius:9px}
+.edcure h3{margin:0 0 10px;font-size:calc(19px*var(--ts,1));color:#9a5a12}
 #main.savedmake{background:#fbe3ec}#main.savedmake .card{background:#fff6f9}div.mvbar.saved{background:#f6c6d8;border-color:#c2386f}
 table.sausT{border-collapse:collapse;width:100%;margin:6px 0}table.sausT td{padding:3px 6px;border-bottom:1px solid #e4dcd0;vertical-align:middle}table.sausT tr.sh td{border-top:2px solid #bdb3a3;background:rgba(0,0,0,.03)}table.sausT tr.sh.ok td{background:#e5f3e5}table.sausT tr.sw td{color:#333}table.sausT input[type=number],table.sausT input[type=text],table.sausT input[type=date]{width:100%;min-width:80px}.saus-sum{margin:6px 0}
 header.top{display:flex;align-items:center;gap:8px;padding:8px 14px;background:linear-gradient(90deg,var(--hdr1),var(--hdr2));border-bottom:1px solid var(--line);flex:none}
@@ -270,7 +276,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.30.1';
+const VERSION = '3.31.1';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -937,7 +943,7 @@ function modal(html, buttons) {
     const close = v => { o.remove(); document.removeEventListener('keydown', onKey); resolve(v); };
     buttons.forEach(b => {
       const el = document.createElement('button'); el.className = 'btn ' + (b.cls || ''); el.textContent = b.label;
-      el.onclick = () => close(b.value); row.appendChild(el);
+      el.onclick = () => close(typeof b.value === 'function' ? b.value(o) : b.value); row.appendChild(el);
     });
     document.addEventListener('keydown', onKey);
     o.addEventListener('mousedown', e => { if (e.target === o) close(null); });
@@ -1660,7 +1666,7 @@ function ingKeys(r) { const seen = {}; return r.ingredients.map(i => i.name + '#
 function tickRun(rid, kind, key, on) {
   const run = curRun(rid); if (!run) return;
   const bag = kind === 'ing' ? run.ing : run.st;
-  if (on) bag[key] = kind === 'ing' ? 1 : Date.now(); else delete bag[key];
+  if (on) bag[key] = kind === 'ing' ? 1 : (run.backdated ? run.start : Date.now()); else delete bag[key];
   putRun(run);
 }
 function drawMakeBar(r) {
@@ -1672,7 +1678,7 @@ function drawMakeBar(r) {
     $('#mk-back').onclick = () => { V.viewMake = null; renderRecipe(); const m = $('#main'); if (m) m.scrollTop = 0; };
     return;
   }
-  el.innerHTML = '<b>Make in progress</b><span>started ' + fmtHM(run.start) + '</span><span>ingredients ' + di + ' / ' + ni + '</span><span>steps ' + ds + ' / ' + ns + '</span><button class="btn small primary" id="mk-jump" type="button">Save this make…</button>';
+  el.innerHTML = '<b>Make in progress</b><span>' + (run.backdated ? 'past make, ' + fmtS(run.start) : 'started ' + fmtHM(run.start)) + '</span><span>ingredients ' + di + ' / ' + ni + '</span><span>steps ' + ds + ' / ' + ns + '</span><button class="btn small primary" id="mk-jump" type="button">Save this make…</button>';
   $('#mk-jump').onclick = () => { const c = $('#mk-card'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 }
 function miseVisible(i) { return !(i._sub === 'replaced' && !(i.amount * 1)); }
@@ -1687,18 +1693,24 @@ function tickIng(r, key, on) {
   const run = curRun(r.id); if (!run) return;
   const keys = ingKeys(r), need = r.ingredients.map((i, ix) => miseVisible(i) ? keys[ix] : null).filter(Boolean);
   const all = need.length > 0 && need.every(k => run.ing[k]);
-  if (all && !run.st.mise) { run.st.mise = Date.now(); putRun(run); }
+  if (all && !run.st.mise) { run.st.mise = run.backdated ? run.start : Date.now(); putRun(run); }
   else if (!all && run.st.mise) { delete run.st.mise; putRun(run); }
   document.querySelectorAll('[data-ik]').forEach(c => { if (c.dataset.ik !== key) return; c.checked = on; const x = c.closest('tr,li'); if (x) x.classList.toggle('done', on); });
   drawMise(r);
   drawMakeBar(r);
 }
-async function startMake(r0) {
+async function startMake(r0, when) {
   if (getRun(r0.id)) return;
   if (!methodSteps(r0).length && !(await confirmBox('<h3>No method yet</h3><p>This recipe has no method steps, only Step 0 (Mise en place). Start the make anyway?</p>', 'Start anyway'))) return;
   V.viewMake = null;
-  Store.put(runPath(r0.id), { id: Date.now(), rid: r0.id, name: r0.name, start: Date.now(), ing: {}, st: {}, fin: { score: '', weight: '', obs: '', mist: '', imp: '', notes: '' }, cure: null });
+  Store.put(runPath(r0.id), { id: Date.now(), rid: r0.id, name: r0.name, start: when || Date.now(), backdated: !!when, ing: {}, st: {}, fin: { score: '', weight: '', obs: '', mist: '', imp: '', notes: '' }, cure: null });
   renderRecipe();
+}
+async function pastMake(r0) {
+  if (getRun(r0.id)) { toast('Finish or cancel the make in progress first', true); return; }
+  const d = await modal('<h3>Record a past make</h3><p>The day you made it. Tick what you did, add the sausages and their weights, then save it; the weigh-in days count from this date.</p><input type="date" id="pm-date" value="' + fmtD(Date.now() - 7 * 864e5) + '" max="' + fmtD(Date.now()) + '" style="width:100%;padding:6px">',
+    [{ label: 'Cancel', value: null }, { label: 'Start recording', cls: 'primary', value: o => o.querySelector('#pm-date').value || null }]);
+  if (d) return startMake(r0, Date.parse(d + 'T12:00:00'));
 }
 async function cancelMake(r0) {
   if (!getRun(r0.id)) return;
@@ -1751,8 +1763,7 @@ function sausCardHTML(r0, run) {
   } else h += '<p class="muted">No sausages added yet.</p>';
   h += '<div class="row-b noprint"><button class="btn small" data-addsaus="1" type="button">+ Add a sausage</button> <button class="btn small" data-addsaus="5" type="button">+ Add 5</button></div>';
   if (saved && c.saus.length) {
-    const turns = c.turns || [];
-    h += calPanelHTML(run) + '<div class="row-b noprint"><span class="muted">Turns done: ' + turns.length + (turns.length ? ' (last ' + e(fmtS(turns[turns.length - 1])) + ')' : '') + '</span><button class="btn small" data-cturn type="button">Log a turn today</button>' + (c.closed ? '<span class="muted">Curing finished ' + e(fmtS(c.closed)) + '</span>' : '<button class="btn small danger" data-cclose type="button">Finish curing</button>') + '</div>';
+    h += calPanelHTML(run) + '<div class="row-b noprint">' + (c.closed ? '<span class="muted">Curing finished ' + e(fmtS(c.closed)) + '</span>' : '<button class="btn small danger" data-cclose type="button">Finish curing</button>') + '</div>';
   }
   return h + '</div>';
 }
@@ -1772,7 +1783,7 @@ function bindSaus(r0) {
     if (b.dataset.addsaus) {
       const c = ensureCure(run, r0), n = +b.dataset.addsaus;
       if (c.saus.length + n > 26) { toast('26 sausages (A to Z) is the limit', true); return; }
-      for (let k = 0; k < n; k++) c.saus.push({ l: sausLetter(c.saus.length), t: Date.now(), w0: '', note: '', w: [] });
+      for (let k = 0; k < n; k++) c.saus.push({ l: sausLetter(c.saus.length), t: run.backdated ? run.start : Date.now(), w0: '', note: '', w: [] });
       putRun(run); refresh(); return;
     }
     if (b.dataset.swadd != null) {
@@ -1820,7 +1831,7 @@ function planEvents(x) {
   planDays(pl.weigh).forEach(d => add(d, 'Weigh: ' + x.name + ' (day ' + d + ')', 'Recipe Book: weigh each sausage (' + labels + ') and add the weights to the saved make. Target is ' + pct + '% of each initial weight.'));
   planDays(pl.turn).forEach(d => add(d, 'Turn: ' + x.name + ' (day ' + d + ')', 'Recipe Book: turn the ' + x.name + ' and tap Log a turn today in the saved make.'));
   planDays(pl.ready).slice(0, 1).forEach(d => add(d, 'Ready check: ' + x.name + ' (day ' + d + ')', 'Recipe Book: final weigh-in and taste. Target is ' + pct + '% of initial weight.'));
-  return ev;
+  return ev;   // past dates are included too, so a make recorded after the fact can be caught up
 }
 function calPanelHTML(x) {
   const c = x.cure, ev = planEvents(x); if (!ev.length && !c.cal) return '';
@@ -1890,7 +1901,7 @@ function bindMake(r0, r, run) {
     drawMakeBar(r);
   };
   bindSaus(r0);
-  const b1 = $('#mk-start2'), b2 = $('#mk-cancel2'); if (b1) b1.onclick = () => startMake(r0); if (b2) b2.onclick = () => cancelMake(r0);
+  const b1 = $('#mk-start2'), b2 = $('#mk-cancel2'), b3 = $('#mk-past'); if (b1) b1.onclick = () => startMake(r0); if (b2) b2.onclick = () => cancelMake(r0); if (b3) b3.onclick = () => pastMake(r0);
   const card = $('#mk-card'); if (!card) return;
   const delMake = async x => {
     if (!(await confirmBox('<h3>Delete this make?</h3><p>The make of ' + esc(fmtDT(x.start)) + ' and its report are removed from Drive.' + (x.cure && x.cure.cal ? ' Its calendar events are not removed: use Remove from calendar first if you want them gone.' : '') + '</p>', 'Delete', true))) return false;
@@ -1989,7 +2000,7 @@ function renderRecipe() {
     </div>
   </div>
   ${run ? '<div id="mk-bar" class="mvbar noprint"></div>' : ''}
-  <div class="mkbtns noprint" ${savedView ? 'hidden' : ''}><button class="btn primary" id="mk-start2" type="button" ${run ? 'disabled' : ''}>☑ Start Make</button> <button class="btn danger" id="mk-cancel2" type="button" ${run ? '' : 'disabled'}>Cancel</button></div>
+  <div class="mkbtns noprint" ${savedView ? 'hidden' : ''}><button class="btn primary" id="mk-start2" type="button" ${run ? 'disabled' : ''}>☑ Start Make</button> <button class="btn danger" id="mk-cancel2" type="button" ${run ? '' : 'disabled'}>Cancel</button> <button class="btn" id="mk-past" type="button" ${run ? 'disabled' : ''}>Past make…</button></div>
   <div class="card make noprint" ${savedView ? 'hidden' : ''}><h2>Make this recipe</h2>
     <div class="scale">
       ${subP ? `<label class="subtick" title="No shoulder or belly? Swap those lines for pork loin and back fat"><input type="checkbox" id="sc-sub" style="width:auto" ${sc.sub ? 'checked' : ''}> <b>Pork substitute</b> (loin + back fat)</label>` : ''}
@@ -2266,15 +2277,18 @@ function renderEditor() {
       <option value="meat" ${d.salt_basis === 'meat' ? 'selected' : ''}>Meat + fat only</option>
       <option value="total" ${d.salt_basis === 'total' ? 'selected' : ''}>Whole mix (puddings)</option></select></label>` : ''}
     <label class="f">Scale by (main ingredient)<select id="e-ref"></select></label>
-    <label class="f">&nbsp;<span class="row-inline" style="text-transform:none;font-weight:400"><input type="checkbox" id="e-fav" style="width:auto" ${d.favorite ? 'checked' : ''}> ★ Favourite</span></label>
-    <label class="f">&nbsp;<span class="row-inline" style="text-transform:none;font-weight:400"><input type="checkbox" id="e-cured" style="width:auto" ${d.cured ? 'checked' : ''}> Has a curing / drying period</span></label>
-    <label class="f" id="e-curedp-w" ${d.cured ? '' : 'hidden'}>Cured weight as % of total weight<input id="e-curedp" inputmode="decimal" value="${esc(d.cured_pct == null ? 70 : d.cured_pct)}"></label>
+    </div>
+  <div class="edflags">
+    <label class="chk"><input type="checkbox" id="e-fav" ${d.favorite ? 'checked' : ''}> ★ Favourite</label>
+    <label class="chk"><input type="checkbox" id="e-cured" ${d.cured ? 'checked' : ''}> Has a curing / drying period</label>
   </div>
-  <div class="form-grid" id="e-plan-w" ${d.cured ? '' : 'hidden'}>
-    <label class="f">Curing plan: weigh-in days after the make (optional)<input id="e-pl-weigh" placeholder="7, 14, 21, 28-56/7" value="${esc((d.cure_plan || {}).weigh || '')}"></label>
-    <label class="f">Turn days (optional)<input id="e-pl-turn" placeholder="1-7, 8-28/2" value="${esc((d.cure_plan || {}).turn || '')}"></label>
-    <label class="f">Ready / finish day (optional)<input id="e-pl-ready" placeholder="42" value="${esc((d.cure_plan || {}).ready || '')}"></label>
-    <p class="help" style="grid-column:1/-1;margin:0">Days count from the day of the make. A list uses commas, <b>a-b</b> is every day from a to b, <b>a-b/n</b> is every n days, and a w after a number means weeks (4w = day 28). These become all-day events in your Google Calendar “Cheese and Salami” when you press Add to Google Calendar under Curing now. Leave blank for no schedule.</p>
+  <div class="edcure" id="e-plan-w" ${d.cured ? '' : 'hidden'}>
+    <h3>Curing plan</h3>
+    <div class="form-grid">
+      <label class="f" id="e-curedp-w">Cured weight as % of total weight<input id="e-curedp" inputmode="decimal" value="${esc(d.cured_pct == null ? 70 : d.cured_pct)}"></label>
+      <label class="f">Weigh-in days after the make<input id="e-pl-weigh" placeholder="7, 14, 21, 28-56/7" title="Days from the day of the make: commas for a list, a-b for every day, a-b/n for every n days, w for weeks" value="${esc((d.cure_plan || {}).weigh || '')}"></label>
+      <label class="f">Ready / finish day<input id="e-pl-ready" placeholder="42" value="${esc((d.cure_plan || {}).ready || '')}"></label>
+    </div>
   </div>
   <datalist id="dl-cat">${cats.map(c => '<option value="' + esc(c) + '">').join('')}</datalist>
   <datalist id="dl-grp">${groups.map(c => '<option value="' + esc(c) + '">').join('')}</datalist>
@@ -2303,8 +2317,8 @@ function renderEditor() {
   $('#e-fav').onchange = e => { d.favorite = e.target.checked; mark(); };
   $('#e-method').oninput = e => { d.method = e.target.value; mark(); };
   $('#e-notes').oninput = e => { d.notes = e.target.value; mark(); };
-  $('#e-cured').onchange = e => { d.cured = e.target.checked; $('#e-curedp-w').hidden = !d.cured; $('#e-plan-w').hidden = !d.cured; mark(); };
-  [['weigh', '#e-pl-weigh'], ['turn', '#e-pl-turn'], ['ready', '#e-pl-ready']].forEach(([k, sel]) => { $(sel).oninput = e => { d.cure_plan = d.cure_plan || {}; d.cure_plan[k] = e.target.value; mark(); }; });
+  $('#e-cured').onchange = e => { d.cured = e.target.checked; $('#e-plan-w').hidden = !d.cured; mark(); };
+  [['weigh', '#e-pl-weigh'], ['ready', '#e-pl-ready']].forEach(([k, sel]) => { $(sel).oninput = e => { d.cure_plan = d.cure_plan || {}; d.cure_plan[k] = e.target.value; mark(); }; });
   $('#e-curedp').oninput = e => { const x = parseFloat(String(e.target.value).replace(',', '.')); d.cured_pct = isNaN(x) ? null : Math.min(Math.max(x, 1), 100); mark(); };
   $('#e-add').onclick = () => {
     const l = d.ingredients[d.ingredients.length - 1];

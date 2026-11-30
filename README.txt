@@ -1,5 +1,13 @@
-Recipe Book v3.30.1 (web, Google Drive)
+Recipe Book v3.31.1 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.31.1
+- Past dates are now sent to Google Calendar as well, so a make recorded after the fact can be caught up with all its weigh-in and ready dates.
+
+New in 3.31.0
+- Edit screen: all fields use one font size; Favourite and Has a curing / drying period are larger tick boxes in a coloured band; the Curing plan is a separate coloured panel with its own title (cured %, weigh-in days, ready day). The explanatory text and the Turn days field are gone (no turn dates for sausages).
+- Past make... button beside Start Make: record a make you did earlier (pick the date), add sausages and weights, save it, and the weigh-in and ready dates count from that date.
+- The Log a turn button is removed from the saved make page.
 
 New in 3.30.1
 - Ticking Method step 1 during a make warns if any ingredient (Step 0, mise en place) is still unticked, naming them; you can tick the step anyway or go back.
