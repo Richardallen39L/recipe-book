@@ -1,5 +1,10 @@
-Recipe Book v3.28.0 (web, Google Drive)
+Recipe Book v3.29.0 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.29.0
+- Optional Curing plan in the recipe editor (shown when the recipe has a curing period): weigh-in days, turn days and a ready day, counted from the day of the make (e.g. 7, 14, 21 / 1-7, 8-28/2 / 42; a w means weeks).
+- Under Curing now, Add to Google Calendar puts those dates in your calendar "Cheese and Salami" as all-day events; Remove from calendar takes them out; Finish curing removes the ones still to come. The first time, Google asks you to allow Calendar access (needs the Calendar API and the calendar.events and calendar.calendarlist.readonly scopes in the Google Cloud project, done).
+- The plan is copied into each make when it is saved, so later edits to the recipe do not move that make's dates.
 
 New in 3.28.0
 - Step 0 (Mise en place) no longer repeats the ingredients: when a make starts it is a card between Make this recipe and Ingredients, with a count of ingredients ticked in the Ingredients table.

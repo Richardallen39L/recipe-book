@@ -268,7 +268,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.28.0';
+const VERSION = '3.29.0';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -282,6 +282,14 @@ const GoogleDrive=(()=>{const SC='https://www.googleapis.com/auth/drive.file',AP
  async function tokenR(){if(tokR&&Date.now()<expR)return tokR;if(pendR)return pendR.p;await load();
   if(!tcR)tcR=google.accounts.oauth2.initTokenClient({client_id:CFG.clientId,scope:SCR,callback:r=>{if(!pendR)return;if(r.error)pendR.rej(err('auth',r.error));else{tokR=r.access_token;expR=Date.now()+(r.expires_in-60)*1000;pendR.res(tokR)}},error_callback:e=>{if(pendR)pendR.rej(err('auth',(e&&e.type)||'sign-in failed'))}});
   const o={};o.p=new Promise((res,rej)=>{o.res=res;o.rej=rej});pendR=o;o.p.then(()=>{pendR=null},()=>{pendR=null});tcR.requestAccessToken({prompt:'',...hintObj()});return o.p}
+ let tokC=null,expC=0,pendC=null,tcC=null;const SCC='https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly',CAL='https://www.googleapis.com/calendar/v3';
+ async function tokenC(){if(tokC&&Date.now()<expC)return tokC;if(pendC)return pendC.p;await load();
+  if(!tcC)tcC=google.accounts.oauth2.initTokenClient({client_id:CFG.clientId,scope:SCC,callback:r=>{if(!pendC)return;if(r.error)pendC.rej(err('auth',r.error));else{tokC=r.access_token;expC=Date.now()+(r.expires_in-60)*1000;pendC.res(tokC)}},error_callback:e=>{if(pendC)pendC.rej(err('auth',(e&&e.type)||'sign-in failed'))}});
+  const o={};o.p=new Promise((res,rej)=>{o.res=res;o.rej=rej});pendC=o;o.p.then(()=>{pendC=null},()=>{pendC=null});tcC.requestAccessToken({prompt:'',...hintObj()});return Promise.race([o.p,new Promise((_,rej)=>setTimeout(()=>rej(err('auth','Calendar sign-in timed out (popup blocked or closed?)')),60000))])}
+ async function calApi(url,opt={}){const go=async t=>fetch(url,{...opt,headers:{...(opt.headers||{}),Authorization:'Bearer '+t,'Content-Type':'application/json'}});
+  let r=await go(await tokenC());if(r.status===401){tokC=null;r=await go(await tokenC())}
+  if(!r.ok){const tx=(await r.text()).slice(0,300);throw err(r.status===403&&/insufficient|scope/i.test(tx)?'auth':'http','Calendar '+r.status+' '+tx,r.status)}
+  return r.status===204?null:r.json()}
  try{const s=JSON.parse(localStorage.getItem('rb2:tok'));if(s&&s.e>Date.now()+60000){tok=s.t;exp=s.e}}catch(e){}
  const err=(code,m,status)=>Object.assign(new Error(m),{code,status});
  const load=()=>ready||(ready=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.onerror=()=>{ready=null;rej(err('net','Google sign-in script did not load'))};
@@ -323,6 +331,9 @@ const GoogleDrive=(()=>{const SC='https://www.googleapis.com/auth/drive.file',AP
    if(!ever||!tc||(tok&&exp-Date.now()>6e5)||Date.now()<cool)return null;
    const p=pend?pend.p:request();p.catch(()=>{cool=Date.now()+3e5});return p},
   async signIn(){await load();return token()},
+  async calAdd(name,events){const L=await calApi(CAL+'/users/me/calendarList?minAccessRole=writer&fields=items(id,summary)');const c=(L.items||[]).find(i=>String(i.summary||'').trim().toLowerCase()===String(name).toLowerCase());if(!c)throw err('http','No calendar called "'+name+'" that you can edit was found in your Google Calendar');
+   const items=[];for(const ev of events){const j=await calApi(CAL+'/calendars/'+encodeURIComponent(c.id)+'/events',{method:'POST',body:JSON.stringify(ev)});items.push({id:j.id,date:ev.start.date})}return{calId:c.id,items}},
+  async calRemove(calId,ids){let n=0;for(const id of ids){try{await calApi(CAL+'/calendars/'+encodeURIComponent(calId)+'/events/'+encodeURIComponent(id),{method:'DELETE'});n++}catch(e){if(!(e&&(e.status===404||e.status===410)))throw e}}return n},
   async list(){const m=await folders(),inv=m.all;const cond=Object.keys(inv).map(i=>`'${i}' in parents`).join(' or '),cur={},cnt={};let pt='';
    do{const r=await jq(`${API}/files?q=${enc('('+cond+") and trashed=false and mimeType!='application/vnd.google-apps.folder'")}&fields=nextPageToken,files(id,name,modifiedTime,parents)&pageSize=1000${pt?'&pageToken='+pt:''}`);
     for(const f of r.files){const d=inv[f.parents&&f.parents[0]];if(d===undefined)continue;const p=d?d+'/'+f.name:f.name,mt=Date.parse(f.modifiedTime);cnt[d||'(root)']=(cnt[d||'(root)']||0)+1;if(!cur[p]||mt>=cur[p].m)cur[p]={id:f.id,m:mt}}pt=r.nextPageToken||''}while(pt);
@@ -480,6 +491,7 @@ function normRecipe(r) {
   if (r.salt_basis !== 'total') r.salt_basis = 'meat';
   if (r.collection !== 'sausage') r.salt_class = 'none';
   r.ref = r.ref || ''; r.notes = r.notes || ''; r.method = r.method || ''; r.favorite = !!r.favorite;
+  { const cp = r.cure_plan || {}; r.cure_plan = { weigh: String(cp.weigh || '').trim(), turn: String(cp.turn || '').trim(), ready: String(cp.ready || '').trim() }; }
   r.cured = !!r.cured; r.cured_pct = (r.cured_pct != null && isFinite(+r.cured_pct) && +r.cured_pct > 0 && +r.cured_pct <= 100) ? +r.cured_pct : 70;
   const out = [];
   for (const i0 of (r.ingredients || [])) {
@@ -1682,9 +1694,37 @@ function cureHistoryHTML(x) {
   ds.forEach(t => { h += '<tr><td>' + esc(fmtD(t)) + '</td>' + c.saus.map(s => { const w = (s.w || []).find(y => y.t === t); return '<td class="num">' + (w ? esc(g1(w.w)) : '') + '</td>'; }).join('') + '</tr>'; });
   return h + '</table>';
 }
+
+/* ---- curing plan -> Google Calendar ("Cheese and Salami") ---- */
+const CAL_NAME = 'Cheese and Salami';
+function planDays(str) {
+  const out = new Set(), unit = w => w ? 7 : 1;
+  String(str || '').split(/[,;\s]+/).filter(Boolean).forEach(tok => {
+    const m = /^(\d+)(w?)(?:-(\d+)(w?))?(?:\/(\d+)(w?))?$/i.exec(tok); if (!m) return;
+    const a = +m[1] * unit(m[2]), b = m[3] != null ? +m[3] * unit(m[4] || m[2]) : a, st = m[5] ? Math.max(1, +m[5] * unit(m[6])) : 1;
+    for (let d = a; d <= b && d <= 730; d += st) out.add(d);
+  });
+  return Array.from(out).sort((x, y) => x - y);
+}
+function planEvents(x) {
+  const pl = (x.cure && x.cure.plan) || {}, a = new Date(x.start), ev = [], pct = x.cure.pct;
+  const dt = d => { const t = new Date(a.getFullYear(), a.getMonth(), a.getDate() + d, 12); return t; };
+  const add = (d, summary, desc) => { const t = dt(d), n = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1, 12); ev.push({ summary, description: desc, start: { date: fmtD(t) }, end: { date: fmtD(n) } }); };
+  planDays(pl.weigh).forEach(d => add(d, 'Weigh: ' + x.name + ' (day ' + d + ')', 'Recipe Book: weigh each sausage (' + x.cure.saus.map(s => s.l).join(', ') + ') and enter the weights in the Make log under Curing now. Target is ' + pct + '% of each initial weight.'));
+  planDays(pl.turn).forEach(d => add(d, 'Turn: ' + x.name + ' (day ' + d + ')', 'Recipe Book: turn the ' + x.name + ' and tap Log a turn today in the Make log.'));
+  planDays(pl.ready).slice(0, 1).forEach(d => add(d, 'Ready check: ' + x.name + ' (day ' + d + ')', 'Recipe Book: final weigh-in and taste. Target is ' + pct + '% of initial weight.'));
+  return ev;
+}
+function calPanelHTML(x) {
+  const c = x.cure, ev = planEvents(x); if (!ev.length && !c.cal) return '';
+  if (c.cal) return '<div class="row-b"><span>✓ ' + c.cal.items.length + ' events in the calendar “' + esc(CAL_NAME) + '”</span><button class="btn small" data-ccalrm type="button">Remove from calendar</button></div>';
+  const ds = ev.map(e => e.start.date).sort();
+  return '<div class="row-b"><span class="muted">Curing plan: ' + ev.length + ' dates, ' + esc(ds[0]) + ' to ' + esc(ds[ds.length - 1]) + '</span><button class="btn small primary" data-ccal type="button">Add to Google Calendar</button></div>';
+}
 function cureLiveHTML(x) {
   const c = x.cure, turns = c.turns || [];
   return '<div class="cure" data-mid="' + x.id + '"><b>Curing: ' + esc(fmtDT(x.start)) + '</b> <span class="muted">(' + esc(c.pct) + '% of initial weight is the target; ' + c.saus.filter(s => sausNow(s).w <= s.w0 * c.pct / 100).length + ' of ' + c.saus.length + ' at target)</span>'
+    + calPanelHTML(x)
     + cureTableHTML(x, true)
     + '<div class="row-b"><label>Weigh-in date <input type="date" data-cdate value="' + fmtD(Date.now()) + '" style="width:auto"></label><button class="btn small primary" data-cwsave type="button">Save weigh-in</button>'
     + '<span class="muted">Turns done: ' + turns.length + (turns.length ? ' (last ' + esc(fmtD(turns[turns.length - 1])) + ')' : '') + '</span><button class="btn small" data-cturn type="button">Log a turn today</button>'
@@ -1756,6 +1796,15 @@ function bindMake(r0, r, run) {
   card.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.addsaus) { const rn = getRun(r0.id); if (!rn) return; rn.cure = rn.cure || []; for (let k = 0; k < +b.dataset.addsaus; k++) rn.cure.push({ l: sausLetter(rn.cure.length), w0: '', note: '' }); Store.put(runPath(r0.id), rn); return renderRecipe(); }
+    if (b.dataset.ccal != null || b.dataset.ccalrm != null) {
+      const x = cureOf(r0, b); if (!x) return;
+      if (!Drive.calAdd) { toast('Google Calendar is not available in test mode', true); return; }
+      try {
+        if (b.dataset.ccal != null) { b.disabled = true; b.textContent = 'Adding…'; const res = await Drive.calAdd(CAL_NAME, planEvents(x)); x.cure.cal = res; cureSave(x); toast(res.items.length + ' events added to ' + CAL_NAME); }
+        else { const n = await Drive.calRemove(x.cure.cal.calId, x.cure.cal.items.map(i => i.id)); x.cure.cal = null; cureSave(x); toast(n + ' events removed'); }
+      } catch (er) { toast('Calendar: ' + (er.message || er), true); }
+      return renderRecipe();
+    }
     if (b.dataset.cwsave != null || b.dataset.cturn != null || b.dataset.cclose != null) {
       const x = cureOf(r0, b); if (!x) return; const box = b.closest('[data-mid]');
       if (b.dataset.cwsave != null) {
@@ -1763,7 +1812,8 @@ function bindMake(r0, r, run) {
         box.querySelectorAll('[data-cw]').forEach(i => { const v = parseFloat(String(i.value).replace(',', '.')); if (!isNaN(v) && v > 0) { const s = x.cure.saus[+i.dataset.cw]; s.w = (s.w || []).filter(y => y.t !== t); s.w.push({ t, w: v }); s.w.sort((a, c) => a.t - c.t); n++; } });
         if (!n) { toast('Enter at least one weight', true); return; }
       } else if (b.dataset.cturn != null) { (x.cure.turns = x.cure.turns || []).push(Date.now()); }
-      else { if (!(await confirmBox('<h3>Finish curing?</h3><p>The weights are kept in the make log, but this make leaves the Curing now list.</p>', 'Finish curing'))) return; x.cure.closed = Date.now(); }
+      else { if (!(await confirmBox('<h3>Finish curing?</h3><p>The weights are kept in the make log, but this make leaves the Curing now list.</p>', 'Finish curing'))) return; x.cure.closed = Date.now();
+        if (x.cure.cal && Drive.calRemove) { try { const today = fmtD(Date.now()), fut = x.cure.cal.items.filter(i => i.date > today); if (fut.length) { await Drive.calRemove(x.cure.cal.calId, fut.map(i => i.id)); x.cure.cal.items = x.cure.cal.items.filter(i => i.date <= today); toast(fut.length + ' future calendar events removed'); } } catch (er) { toast('Could not remove future calendar events: ' + (er.message || er), true); } } }
       cureSave(x); return renderRecipe();
     }
     if (b.id === 'mk-start') return startMake(r0);
@@ -1775,7 +1825,7 @@ function bindMake(r0, r, run) {
         id: rn.id, rid: r0.id, name: r0.name, start: rn.start, finished: Date.now(), f, total: Math.round(an.total * 10) / 10, sub: useSub,
         ings: rr.ingredients.map((i, k) => ({ grp: i.grp || '', name: i.name, amount: i.amount == null ? null : Math.round(i.amount * f * 1000) / 1000, unit: i.unit || '', done: !!rn.ing[keys[k]] })),
         steps: methodSteps(rr).map((t, n) => ({ t, done: rn.st[n] || null })), mise: rn.st.mise || null,
-        cure: (rn.cure || []).filter(s => s.w0 !== '' && s.w0 != null && +s.w0 > 0).length ? { pct: r0.cured_pct || 70, closed: null, turns: [], saus: rn.cure.filter(s => s.w0 !== '' && s.w0 != null && +s.w0 > 0).map(s => ({ l: s.l, w0: +s.w0, note: s.note || '', w: [] })) } : null,
+        cure: (rn.cure || []).filter(s => s.w0 !== '' && s.w0 != null && +s.w0 > 0).length ? { pct: r0.cured_pct || 70, plan: clone(r0.cure_plan || {}), cal: null, closed: null, turns: [], saus: rn.cure.filter(s => s.w0 !== '' && s.w0 != null && +s.w0 > 0).map(s => ({ l: s.l, w0: +s.w0, note: s.note || '', w: [] })) } : null,
         score: fin.score || '', weight: fin.weight || '', obs: fin.obs || '', mist: fin.mist || '', imp: fin.imp || '', notes: fin.notes || ''
       };
       const nm = fmtDT(rec.start).replace(':', '') + ' ' + String(r0.name).replace(/[\\/:*?"<>|]/g, '-').slice(0, 60);
@@ -2123,6 +2173,12 @@ function renderEditor() {
     <label class="f">&nbsp;<span class="row-inline" style="text-transform:none;font-weight:400"><input type="checkbox" id="e-cured" style="width:auto" ${d.cured ? 'checked' : ''}> Has a curing / drying period</span></label>
     <label class="f" id="e-curedp-w" ${d.cured ? '' : 'hidden'}>Cured weight as % of total weight<input id="e-curedp" inputmode="decimal" value="${esc(d.cured_pct == null ? 70 : d.cured_pct)}"></label>
   </div>
+  <div class="form-grid" id="e-plan-w" ${d.cured ? '' : 'hidden'}>
+    <label class="f">Curing plan: weigh-in days after the make (optional)<input id="e-pl-weigh" placeholder="7, 14, 21, 28-56/7" value="${esc((d.cure_plan || {}).weigh || '')}"></label>
+    <label class="f">Turn days (optional)<input id="e-pl-turn" placeholder="1-7, 8-28/2" value="${esc((d.cure_plan || {}).turn || '')}"></label>
+    <label class="f">Ready / finish day (optional)<input id="e-pl-ready" placeholder="42" value="${esc((d.cure_plan || {}).ready || '')}"></label>
+    <p class="help" style="grid-column:1/-1;margin:0">Days count from the day of the make. A list uses commas, <b>a-b</b> is every day from a to b, <b>a-b/n</b> is every n days, and a w after a number means weeks (4w = day 28). These become all-day events in your Google Calendar “Cheese and Salami” when you press Add to Google Calendar under Curing now. Leave blank for no schedule.</p>
+  </div>
   <datalist id="dl-cat">${cats.map(c => '<option value="' + esc(c) + '">').join('')}</datalist>
   <datalist id="dl-grp">${groups.map(c => '<option value="' + esc(c) + '">').join('')}</datalist>
   </div>
@@ -2150,7 +2206,8 @@ function renderEditor() {
   $('#e-fav').onchange = e => { d.favorite = e.target.checked; mark(); };
   $('#e-method').oninput = e => { d.method = e.target.value; mark(); };
   $('#e-notes').oninput = e => { d.notes = e.target.value; mark(); };
-  $('#e-cured').onchange = e => { d.cured = e.target.checked; $('#e-curedp-w').hidden = !d.cured; mark(); };
+  $('#e-cured').onchange = e => { d.cured = e.target.checked; $('#e-curedp-w').hidden = !d.cured; $('#e-plan-w').hidden = !d.cured; mark(); };
+  [['weigh', '#e-pl-weigh'], ['turn', '#e-pl-turn'], ['ready', '#e-pl-ready']].forEach(([k, sel]) => { $(sel).oninput = e => { d.cure_plan = d.cure_plan || {}; d.cure_plan[k] = e.target.value; mark(); }; });
   $('#e-curedp').oninput = e => { const x = parseFloat(String(e.target.value).replace(',', '.')); d.cured_pct = isNaN(x) ? null : Math.min(Math.max(x, 1), 100); mark(); };
   $('#e-add').onclick = () => {
     const l = d.ingredients[d.ingredients.length - 1];
