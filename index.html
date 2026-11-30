@@ -22,6 +22,8 @@ body{font:calc(15px*var(--ts,1))/1.45 "Segoe UI",system-ui,sans-serif;color:var(
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 [hidden]{display:none!important}
+#main.savedmake{background:#fbe3ec}#main.savedmake .card{background:#fff6f9}div.mvbar.saved{background:#f6c6d8;border-color:#c2386f}
+table.sausT{border-collapse:collapse;width:100%;margin:6px 0}table.sausT td{padding:3px 6px;border-bottom:1px solid #e4dcd0;vertical-align:middle}table.sausT tr.sh td{border-top:2px solid #bdb3a3;background:rgba(0,0,0,.03)}table.sausT tr.sh.ok td{background:#e5f3e5}table.sausT tr.sw td{color:#333}table.sausT input[type=number],table.sausT input[type=text],table.sausT input[type=date]{width:100%;min-width:80px}.saus-sum{margin:6px 0}
 header.top{display:flex;align-items:center;gap:8px;padding:8px 14px;background:linear-gradient(90deg,var(--hdr1),var(--hdr2));border-bottom:1px solid var(--line);flex:none}
 header.top h1{font-size:calc(19px*var(--ts,1));margin:0 14px 0 0;color:#fff;letter-spacing:.2px;text-shadow:0 1px 2px rgba(0,0,0,.25)}
 header.top .btn{background:rgba(255,255,255,.92);color:#2a211c;border-color:transparent}
@@ -248,7 +250,7 @@ const TEXT_SIZES = [['normal', 'Normal', 1], ['large', 'Large', 1.12], ['larger'
 const textSizeKey = () => { let k = 'large'; try { k = localStorage.getItem('rb:ts') || 'large'; } catch (e) {} return TEXT_SIZES.some(x => x[0] === k) ? k : 'large'; };
 function applyTextSize(k) { const t = TEXT_SIZES.find(x => x[0] === k) || TEXT_SIZES[1]; document.documentElement.style.setProperty('--ts', t[2]); }
 applyTextSize(textSizeKey());
-const V = { page: 'recipe', id: null, edit: false, draft: null, refTab: null, onlyBad: true, coll: 'sausage', noteId: null, logEdit: null };
+const V = { viewMake: null, page: 'recipe', id: null, edit: false, draft: null, refTab: null, onlyBad: true, coll: 'sausage', noteId: null, logEdit: null };
 const DEFAULT_TABS = [{ id: 'sausage', label: 'Sausage & bacon', emoji: '🌭' }, { id: 'pate', label: 'Pâté en croûte', emoji: '🥧' }, { id: 'other', label: 'Other recipes', emoji: '🍲' }];
 let COLLS = [], TABIDS = new Set(), COLL_NAME = {};
 const tabList = () => (S && S.settings && Array.isArray(S.settings.tabs) && S.settings.tabs.length ? S.settings.tabs : DEFAULT_TABS);
@@ -268,7 +270,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.29.0';
+const VERSION = '3.30.0';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -1538,7 +1540,7 @@ function render() {
   if (V.page === 'recipe' && V.id) { try { localStorage.setItem('rb.last.' + V.coll, V.id); localStorage.setItem('rb.coll', V.coll); } catch (e) {} }
   navRecord();
   renderTabs(); renderList();
-  const m = $('#main'); m.scrollTop = 0; m.style.removeProperty('--cat');
+  const m = $('#main'); m.scrollTop = 0; m.style.removeProperty('--cat'); m.classList.remove('savedmake');
   ({ recipe: renderRecipe, new: renderNew, refs: renderRefs, salt: renderSalt, ranges: renderRanges, settings: renderSettings, note: renderNote, search: renderSearch, fat: renderFat }[V.page] || renderRecipe)();
   navButtons();
 }
@@ -1624,39 +1626,69 @@ function renderNoteList() {
 
 /* ====================== make log: tick off a make, save the result with notes (like Cheese Book) ====================== */
 const runPath = rid => 'makes/run-' + rid + '.json';
-const getRun = rid => Store.get(runPath(rid)) || null;
+const getRun = rid => {   // the make in progress for this recipe
+  const r = Store.get(runPath(rid)); if (!r) return null;
+  if (Array.isArray(r.cure)) r.cure = r.cure.length ? { pct: 70, plan: {}, cal: null, closed: null, turns: [], saus: r.cure.map(s => ({ l: s.l, t: r.start, w0: s.w0, note: s.note || '', w: [] })) } : null;
+  return r;
+};
 const fmtHM = t => { const d = new Date(t); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
 const fmtDT = t => { const d = new Date(t); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + fmtHM(t); };
-const madeList = rid => Store.keys('makes/').filter(p => p.endsWith('.json') && !/^makes\/run-/.test(p)).map(p => Store.get(p)).filter(h => h && h.rid === rid).sort((a, b) => b.start - a.start);
+const fmtD = t => { const d = new Date(t); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
+const fmtS = t => { const d = new Date(t); return d.getDate() + '/' + (d.getMonth() + 1) + '/' + String(d.getFullYear()).slice(2); };
+const g1 = v => (Math.round(v * 10) / 10).toString();
+const isMakePath = p => p.endsWith('.json') && !/^makes\/run-/.test(p);
+function migMake(x) {   // older saved makes kept ticks as lists; give them the same tick maps as a live make
+  if (x && x.cure && x.cure.saus) x.cure.saus.forEach(s => { if (!s.t) s.t = x.start; if (!s.w) s.w = []; });
+  if (!x || !x.finished || x.ing) return x;
+  x.ing = {}; const seen = {};
+  (x.ings || []).forEach(i => { const k = i.name + '#' + (seen[i.name] = (seen[i.name] || 0) + 1); if (i.done) x.ing[k] = 1; });
+  x.st = {}; (x.steps || []).forEach((s, n) => { if (s.done) x.st[n] = s.done; }); if (x.mise) x.st.mise = x.mise;
+  return x;
+}
+const madeList = rid => Store.keys('makes/').filter(isMakePath).map(p => migMake(Store.get(p))).filter(h => h && h.rid === rid).sort((a, b) => b.start - a.start);
+const curRun = rid => { if (V.viewMake) { const x = madeList(rid).find(h => h.id === V.viewMake); if (x) return x; } return getRun(rid); };   // the saved make being viewed, else the live one
+const makePathOf = x => Store.keys('makes/').filter(isMakePath).find(p => { const v = Store.get(p); return v && v.id === x.id; });
+function putRun(run) {
+  if (!run.finished) { Store.put(runPath(run.rid), run); return; }
+  const p = makePathOf(run); if (!p) return;
+  const seen = {}; (run.ings || []).forEach(i => { const k = i.name + '#' + (seen[i.name] = (seen[i.name] || 0) + 1); i.done = !!run.ing[k]; });
+  (run.steps || []).forEach((s, n) => { s.done = run.st[n] || null; }); run.mise = run.st.mise || null;
+  Store.put(p, run); Store.put(p.replace(/\.json$/, '.html'), makeReportHtml(run));
+}
 const methodSteps = r => (r.method || '').split('\n').map(x => x.trim()).filter(x => x && !x.startsWith('## '));
 function ingKeys(r) { const seen = {}; return r.ingredients.map(i => i.name + '#' + (seen[i.name] = (seen[i.name] || 0) + 1)); }
 function tickRun(rid, kind, key, on) {
-  const run = getRun(rid); if (!run) return;
+  const run = curRun(rid); if (!run) return;
   const bag = kind === 'ing' ? run.ing : run.st;
   if (on) bag[key] = kind === 'ing' ? 1 : Date.now(); else delete bag[key];
-  Store.put(runPath(rid), run);
+  putRun(run);
 }
 function drawMakeBar(r) {
-  const el = $('#mk-bar'), run = getRun(r.id); if (!el || !run) return;
-  const ni = r.ingredients.length, di = Object.keys(run.ing).length, ns = methodSteps(r).length, ds = Object.keys(run.st).length;
+  const el = $('#mk-bar'), run = curRun(r.id); if (!el || !run) return;
+  const ni = r.ingredients.length, di = Object.keys(run.ing).length, ns = methodSteps(r).length, ds = Object.keys(run.st).filter(k => k !== 'mise').length;
+  if (run.finished) {
+    el.classList.add('saved');
+    el.innerHTML = '<b>Saved make</b><span>' + esc(fmtDT(run.start)) + '</span><span>ingredients ' + di + ' / ' + ni + '</span><span>steps ' + ds + ' / ' + ns + '</span><button class="btn small" id="mk-back" type="button">Back to the recipe</button>';
+    $('#mk-back').onclick = () => { V.viewMake = null; renderRecipe(); const m = $('#main'); if (m) m.scrollTop = 0; };
+    return;
+  }
   el.innerHTML = '<b>Make in progress</b><span>started ' + fmtHM(run.start) + '</span><span>ingredients ' + di + ' / ' + ni + '</span><span>steps ' + ds + ' / ' + ns + '</span><button class="btn small primary" id="mk-jump" type="button">Save this make…</button>';
   $('#mk-jump').onclick = () => { const c = $('#mk-card'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 }
-
 function miseVisible(i) { return !(i._sub === 'replaced' && !(i.amount * 1)); }
 function drawMise(r) {
   const el = $('#mise-ts'); if (!el) return;
-  const run = getRun(r.id); if (!run) { el.textContent = ''; return; }
+  const run = curRun(r.id); if (!run) { el.textContent = ''; return; }
   const keys = ingKeys(r), need = r.ingredients.map((i, ix) => miseVisible(i) ? keys[ix] : null).filter(Boolean), n = need.filter(k => run.ing[k]).length;
   el.textContent = n + ' of ' + need.length + ' ingredients ready' + (run.st.mise ? ' · ✓ all ready at ' + fmtHM(run.st.mise) : '');
 }
 function tickIng(r, key, on) {
   tickRun(r.id, 'ing', key, on);
-  const run = getRun(r.id); if (!run) return;
+  const run = curRun(r.id); if (!run) return;
   const keys = ingKeys(r), need = r.ingredients.map((i, ix) => miseVisible(i) ? keys[ix] : null).filter(Boolean);
   const all = need.length > 0 && need.every(k => run.ing[k]);
-  if (all && !run.st.mise) { run.st.mise = Date.now(); Store.put(runPath(r.id), run); }
-  else if (!all && run.st.mise) { delete run.st.mise; Store.put(runPath(r.id), run); }
+  if (all && !run.st.mise) { run.st.mise = Date.now(); putRun(run); }
+  else if (!all && run.st.mise) { delete run.st.mise; putRun(run); }
   document.querySelectorAll('[data-ik]').forEach(c => { if (c.dataset.ik !== key) return; c.checked = on; const x = c.closest('tr,li'); if (x) x.classList.toggle('done', on); });
   drawMise(r);
   drawMakeBar(r);
@@ -1664,35 +1696,109 @@ function tickIng(r, key, on) {
 async function startMake(r0) {
   if (getRun(r0.id)) return;
   if (!methodSteps(r0).length && !(await confirmBox('<h3>No method yet</h3><p>This recipe has no method steps, only Step 0 (Mise en place). Start the make anyway?</p>', 'Start anyway'))) return;
-  Store.put(runPath(r0.id), { id: Date.now(), rid: r0.id, name: r0.name, start: Date.now(), ing: {}, st: {}, fin: { score: '', weight: '', obs: '', mist: '', imp: '', notes: '' } });
+  V.viewMake = null;
+  Store.put(runPath(r0.id), { id: Date.now(), rid: r0.id, name: r0.name, start: Date.now(), ing: {}, st: {}, fin: { score: '', weight: '', obs: '', mist: '', imp: '', notes: '' }, cure: null });
   renderRecipe();
 }
 async function cancelMake(r0) {
   if (!getRun(r0.id)) return;
-  if (await confirmBox('<h3>Cancel this make?</h3><p>The ticks and anything you typed for this make are discarded.</p>', 'Cancel make', true)) { Store.del(runPath(r0.id)); renderRecipe(); }
+  if (await confirmBox('<h3>Cancel this make?</h3><p>The ticks, sausage weights and anything you typed for this make are discarded.</p>', 'Cancel make', true)) { Store.del(runPath(r0.id)); renderRecipe(); }
 }
 
-/* ---- curing track: every sausage weighed, labelled A to Z, target = cured % of its initial weight ---- */
+/* ---- sausages made: labelled A to Z, dated, initial weight, target = cured % of it, interim weights, estimated end of cure ---- */
 const sausLetter = n => n < 26 ? String.fromCharCode(65 + n) : String.fromCharCode(64 + Math.floor(n / 26)) + String.fromCharCode(65 + n % 26);
-const fmtD = t => { const d = new Date(t); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
-const g1 = v => (Math.round(v * 10) / 10).toString();
-const sausNow = s => { const w = (s.w || []).slice().sort((a, b) => a.t - b.t), l = w[w.length - 1]; return l ? { w: l.w, t: l.t } : { w: s.w0, t: null }; };
-function cureTableHTML(x, editable) {
-  const c = x.cure, e = esc;
-  let h = '<table><tr><th>Label</th><th class="num">Initial g</th><th class="num">Target g (' + e(c.pct) + '%)</th><th class="num">Latest g</th><th class="num">% of initial</th><th>Status</th>' + (editable ? '<th>Weigh now (g)</th>' : '') + '<th>Note</th></tr>';
-  c.saus.forEach((s, i) => {
-    const tg = s.w0 * c.pct / 100, n = sausNow(s), pc = s.w0 ? n.w / s.w0 * 100 : 0, ok = n.w <= tg;
-    h += '<tr class="' + (ok ? 'ok' : '') + '"><td><b>' + e(s.l) + '</b></td><td class="num">' + e(g1(s.w0)) + '</td><td class="num">' + e(g1(tg)) + '</td><td class="num">' + e(g1(n.w)) + (n.t ? ' <span class="muted">' + e(fmtD(n.t)) + '</span>' : '') + '</td><td class="num">' + e(g1(pc)) + '%</td><td>' + (ok ? '✓ at target' : 'to lose ' + e(g1(n.w - tg)) + ' g') + '</td>'
-      + (editable ? '<td><input type="number" step="any" min="0" data-cw="' + i + '"></td><td><input type="text" data-cn="' + i + '" value="' + e(s.note || '') + '"></td>' : '<td>' + e(s.note || '') + '</td>') + '</tr>';
-  });
-  return h + '</table>';
+const sausWeights = s => (s.w || []).slice().sort((a, b) => a.t - b.t);
+function sausEst(s, tg, j) {   // timestamp of the estimated end of cure after weigh-in j; 0 = already at target; null = cannot tell yet
+  const w = sausWeights(s), cur = w[j]; if (!cur) return null;
+  if (cur.w <= tg) return 0;
+  let p0 = { t: s.t, w: +s.w0 };
+  if (j >= 1 && (cur.t - w[j - 1].t) >= 2 * 864e5) p0 = w[j - 1];   // the last two weights show the slowing-down; same-day pairs are too noisy
+  const days = (cur.t - p0.t) / 864e5, loss = p0.w - cur.w;
+  if (days <= 0 || loss <= 0) return null;
+  return cur.t + Math.ceil((cur.w - tg) / (loss / days)) * 864e5;
 }
-function cureHistoryHTML(x) {
-  const c = x.cure, ds = Array.from(new Set(c.saus.flatMap(s => (s.w || []).map(w => w.t)))).sort((a, b) => a - b);
-  if (!ds.length) return '';
-  let h = '<table><tr><th>Weigh-in</th>' + c.saus.map(s => '<th class="num">' + esc(s.l) + '</th>').join('') + '</tr><tr><td>' + esc(fmtD(x.start)) + ' (initial)</td>' + c.saus.map(s => '<td class="num">' + esc(g1(s.w0)) + '</td>').join('') + '</tr>';
-  ds.forEach(t => { h += '<tr><td>' + esc(fmtD(t)) + '</td>' + c.saus.map(s => { const w = (s.w || []).find(y => y.t === t); return '<td class="num">' + (w ? esc(g1(w.w)) : '') + '</td>'; }).join('') + '</tr>'; });
-  return h + '</table>';
+const sausLatestEst = (c, s) => { const tg = s.w0 * c.pct / 100, n = sausWeights(s).length; return n ? sausEst(s, tg, n - 1) : null; };
+function ensureCure(run, r0) { if (!run.cure) run.cure = { pct: r0.cured_pct || 70, plan: clone(r0.cure_plan || {}), cal: null, closed: null, turns: [], saus: [] }; return run.cure; }
+function sausSummary(x) {
+  const c = x.cure; if (!c || !c.saus.length) return '';
+  const ests = c.saus.map(s => sausLatestEst(c, s)), atT = c.saus.filter((s, i) => ests[i] === 0).length, nums = ests.filter(v => v > 0);
+  return c.saus.length + ' sausages · ' + atT + ' at target' + (nums.length ? ' · latest est end of cure ' + fmtS(Math.max.apply(null, nums)) : '');
+}
+function sausReportHtml(h) {
+  const c = h.cure; if (!c || !c.saus.length) return '';
+  let t = '<h3>Sausages (target ' + esc(c.pct) + '% of initial weight)</h3><table><tr><th>Label</th><th>Date</th><th>Weight</th><th>Target</th><th>Note / estimate</th></tr>';
+  c.saus.forEach(s => {
+    const tg = s.w0 * c.pct / 100;
+    t += '<tr><td><b>' + esc(s.l) + '</b></td><td>' + esc(fmtS(s.t || h.start)) + '</td><td>Initial ' + esc(g1(s.w0)) + ' g</td><td>' + esc(g1(tg)) + ' g</td><td>' + esc(s.note || '') + '</td></tr>';
+    sausWeights(s).forEach((x, j) => { const e = sausEst(s, tg, j); t += '<tr><td></td><td>' + esc(fmtS(x.t)) + '</td><td>' + esc(g1(x.w)) + ' g (' + esc(g1(x.w / s.w0 * 100)) + '%)</td><td></td><td>' + (e === 0 ? 'at target' : e ? 'est end of cure ' + esc(fmtS(e)) : '') + '</td></tr>'; });
+  });
+  return t + '</table>' + ((c.turns || []).length ? '<p>Turns: ' + c.turns.map(x => esc(fmtS(x))).join(', ') + '</p>' : '');
+}
+function sausCardHTML(r0, run) {
+  if (!r0.cured || !run) return '';
+  const saved = !!run.finished, c = run.cure || { pct: r0.cured_pct || 70, saus: [], turns: [] }, pct = c.pct || 70, e = esc;
+  let h = '<div class="card saus" id="saus-card"><h2>Sausages made</h2><p class="help">Label each sausage A, B, C… as you make it and enter its initial weight; the date is added automatically. The target is ' + e(pct) + '% of the initial weight.' + (saved ? ' Add weigh-ins as they cure and the app estimates the end of curing from the weight lost so far (drying slows down, so treat early estimates as optimistic).' : '') + '</p>';
+  if (c.saus.length) {
+    h += '<table class="sausT">';
+    c.saus.forEach((s, i) => {
+      const w0 = +s.w0, tg = w0 * pct / 100, ws = sausWeights(s), lastE = ws.length ? sausEst(s, tg, ws.length - 1) : null;
+      h += '<tr class="sh' + (lastE === 0 ? ' ok' : '') + '"><td><b>' + e(s.l) + '</b></td><td>' + e(fmtS(s.t || run.start)) + '</td><td>Initial weight ' + (saved ? '<b>' + e(g1(w0)) + ' g</b>' : '<input type="number" step="any" min="0" data-si="' + i + '" data-sf="w0" value="' + e(s.w0 === '' || s.w0 == null ? '' : s.w0) + '"> g') + '</td><td>Target <b class="tg" data-tg="' + i + '">' + (w0 > 0 ? e(g1(tg)) + ' g' : '–') + '</b></td><td><input type="text" data-si="' + i + '" data-sf="note" placeholder="note" value="' + e(s.note || '') + '"></td></tr>';
+      ws.forEach((x, j) => { const est = sausEst(s, tg, j); h += '<tr class="sw"><td></td><td>' + e(fmtS(x.t)) + '</td><td>' + e(g1(x.w)) + ' g <span class="muted">(' + e(g1(x.w / w0 * 100)) + '%)</span></td><td colspan="2">' + (est === 0 ? '<b>✓ at target</b>' : est ? 'est end of cure <b>' + e(fmtS(est)) + '</b>' : '') + ' <button class="btn small danger" data-swdel="' + i + '" data-swt="' + x.t + '" type="button" title="Remove this weight">✕</button></td></tr>'; });
+      if (saved && w0 > 0) h += '<tr class="sa noprint"><td></td><td><input type="date" data-swd="' + i + '" value="' + fmtD(Date.now()) + '"></td><td><input type="number" step="any" min="0" data-swv="' + i + '" placeholder="weight g"></td><td colspan="2"><button class="btn small primary" data-swadd="' + i + '" type="button">Add weigh-in</button></td></tr>';
+    });
+    h += '</table>';
+    if (saved) { const sm = sausSummary(run); if (sm) h += '<p class="saus-sum"><b>' + e(sm) + '</b></p>'; }
+  } else h += '<p class="muted">No sausages added yet.</p>';
+  h += '<div class="row-b noprint"><button class="btn small" data-addsaus="1" type="button">+ Add a sausage</button> <button class="btn small" data-addsaus="5" type="button">+ Add 5</button></div>';
+  if (saved && c.saus.length) {
+    const turns = c.turns || [];
+    h += calPanelHTML(run) + '<div class="row-b noprint"><span class="muted">Turns done: ' + turns.length + (turns.length ? ' (last ' + e(fmtS(turns[turns.length - 1])) + ')' : '') + '</span><button class="btn small" data-cturn type="button">Log a turn today</button>' + (c.closed ? '<span class="muted">Curing finished ' + e(fmtS(c.closed)) + '</span>' : '<button class="btn small danger" data-cclose type="button">Finish curing</button>') + '</div>';
+  }
+  return h + '</div>';
+}
+function bindSaus(r0) {
+  const wrap = $('#saus-wrap'); if (!wrap) return;
+  const refresh = () => { wrap.innerHTML = sausCardHTML(r0, curRun(r0.id)); };
+  wrap.onchange = e => {
+    const run = curRun(r0.id), t = e.target.closest('[data-si]'); if (!run || !t || !run.cure) return;
+    const s = run.cure.saus[+t.dataset.si]; if (!s) return;
+    if (t.dataset.sf === 'w0') { s.w0 = t.value; const v = parseFloat(String(t.value).replace(',', '.')), tgEl = wrap.querySelector('[data-tg="' + t.dataset.si + '"]'); if (tgEl) tgEl.textContent = v > 0 ? g1(v * run.cure.pct / 100) + ' g' : '–'; }
+    else s.note = t.value;
+    putRun(run);
+  };
+  wrap.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const run = curRun(r0.id); if (!run) return;
+    if (b.dataset.addsaus) {
+      const c = ensureCure(run, r0), n = +b.dataset.addsaus;
+      if (c.saus.length + n > 26) { toast('26 sausages (A to Z) is the limit', true); return; }
+      for (let k = 0; k < n; k++) c.saus.push({ l: sausLetter(c.saus.length), t: Date.now(), w0: '', note: '', w: [] });
+      putRun(run); refresh(); return;
+    }
+    if (b.dataset.swadd != null) {
+      const i = +b.dataset.swadd, s = run.cure.saus[i], dv = wrap.querySelector('[data-swd="' + i + '"]').value, v = parseFloat(String(wrap.querySelector('[data-swv="' + i + '"]').value).replace(',', '.'));
+      if (!(v > 0)) { toast('Enter the weight in grams', true); return; }
+      const t = dv ? Date.parse(dv + 'T12:00:00') : Date.now();
+      s.w = (s.w || []).filter(y => y.t !== t); s.w.push({ t, w: v }); s.w.sort((a, c) => a.t - c.t);
+      putRun(run); refresh(); return;
+    }
+    if (b.dataset.swdel != null) { const s = run.cure.saus[+b.dataset.swdel]; s.w = (s.w || []).filter(y => y.t !== +b.dataset.swt); putRun(run); refresh(); return; }
+    if (b.dataset.cturn != null) { (run.cure.turns = run.cure.turns || []).push(Date.now()); putRun(run); refresh(); return; }
+    if (b.dataset.cclose != null) {
+      if (!(await confirmBox('<h3>Finish curing?</h3><p>The weights stay in this make; the calendar events still to come are removed.</p>', 'Finish curing'))) return;
+      run.cure.closed = Date.now();
+      if (run.cure.cal && Drive.calRemove) { try { const today = fmtD(Date.now()), fut = run.cure.cal.items.filter(i => i.date > today); if (fut.length) { await Drive.calRemove(run.cure.cal.calId, fut.map(i => i.id)); run.cure.cal.items = run.cure.cal.items.filter(i => i.date <= today); toast(fut.length + ' future calendar events removed'); } } catch (er) { toast('Could not remove future calendar events: ' + (er.message || er), true); } }
+      putRun(run); refresh(); return;
+    }
+    if (b.dataset.ccal != null || b.dataset.ccalrm != null) {
+      if (!Drive.calAdd) { toast('Google Calendar is not available in test mode', true); return; }
+      try {
+        if (b.dataset.ccal != null) { b.disabled = true; b.textContent = 'Adding…'; const res = await Drive.calAdd(CAL_NAME, planEvents(run)); run.cure.cal = res; putRun(run); toast(res.items.length + ' events added to ' + CAL_NAME); }
+        else { const n = await Drive.calRemove(run.cure.cal.calId, run.cure.cal.items.map(i => i.id)); run.cure.cal = null; putRun(run); toast(n + ' events removed'); }
+      } catch (er) { toast('Calendar: ' + (er.message || er), true); }
+      refresh();
+    }
+  };
 }
 
 /* ---- curing plan -> Google Calendar ("Cheese and Salami") ---- */
@@ -1708,58 +1814,45 @@ function planDays(str) {
 }
 function planEvents(x) {
   const pl = (x.cure && x.cure.plan) || {}, a = new Date(x.start), ev = [], pct = x.cure.pct;
-  const dt = d => { const t = new Date(a.getFullYear(), a.getMonth(), a.getDate() + d, 12); return t; };
+  const dt = d => new Date(a.getFullYear(), a.getMonth(), a.getDate() + d, 12);
   const add = (d, summary, desc) => { const t = dt(d), n = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1, 12); ev.push({ summary, description: desc, start: { date: fmtD(t) }, end: { date: fmtD(n) } }); };
-  planDays(pl.weigh).forEach(d => add(d, 'Weigh: ' + x.name + ' (day ' + d + ')', 'Recipe Book: weigh each sausage (' + x.cure.saus.map(s => s.l).join(', ') + ') and enter the weights in the Make log under Curing now. Target is ' + pct + '% of each initial weight.'));
-  planDays(pl.turn).forEach(d => add(d, 'Turn: ' + x.name + ' (day ' + d + ')', 'Recipe Book: turn the ' + x.name + ' and tap Log a turn today in the Make log.'));
+  const labels = x.cure.saus.map(s => s.l).join(', ');
+  planDays(pl.weigh).forEach(d => add(d, 'Weigh: ' + x.name + ' (day ' + d + ')', 'Recipe Book: weigh each sausage (' + labels + ') and add the weights to the saved make. Target is ' + pct + '% of each initial weight.'));
+  planDays(pl.turn).forEach(d => add(d, 'Turn: ' + x.name + ' (day ' + d + ')', 'Recipe Book: turn the ' + x.name + ' and tap Log a turn today in the saved make.'));
   planDays(pl.ready).slice(0, 1).forEach(d => add(d, 'Ready check: ' + x.name + ' (day ' + d + ')', 'Recipe Book: final weigh-in and taste. Target is ' + pct + '% of initial weight.'));
   return ev;
 }
 function calPanelHTML(x) {
   const c = x.cure, ev = planEvents(x); if (!ev.length && !c.cal) return '';
-  if (c.cal) return '<div class="row-b"><span>✓ ' + c.cal.items.length + ' events in the calendar “' + esc(CAL_NAME) + '”</span><button class="btn small" data-ccalrm type="button">Remove from calendar</button></div>';
+  if (c.cal) return '<div class="row-b noprint"><span>✓ ' + c.cal.items.length + ' events in the calendar “' + esc(CAL_NAME) + '”</span><button class="btn small" data-ccalrm type="button">Remove from calendar</button></div>';
   const ds = ev.map(e => e.start.date).sort();
-  return '<div class="row-b"><span class="muted">Curing plan: ' + ev.length + ' dates, ' + esc(ds[0]) + ' to ' + esc(ds[ds.length - 1]) + '</span><button class="btn small primary" data-ccal type="button">Add to Google Calendar</button></div>';
+  return '<div class="row-b noprint"><span class="muted">Curing plan: ' + ev.length + ' dates, ' + esc(ds[0]) + ' to ' + esc(ds[ds.length - 1]) + '</span><button class="btn small primary" data-ccal type="button">Add to Google Calendar</button></div>';
 }
-function cureLiveHTML(x) {
-  const c = x.cure, turns = c.turns || [];
-  return '<div class="cure" data-mid="' + x.id + '"><b>Curing: ' + esc(fmtDT(x.start)) + '</b> <span class="muted">(' + esc(c.pct) + '% of initial weight is the target; ' + c.saus.filter(s => sausNow(s).w <= s.w0 * c.pct / 100).length + ' of ' + c.saus.length + ' at target)</span>'
-    + calPanelHTML(x)
-    + cureTableHTML(x, true)
-    + '<div class="row-b"><label>Weigh-in date <input type="date" data-cdate value="' + fmtD(Date.now()) + '" style="width:auto"></label><button class="btn small primary" data-cwsave type="button">Save weigh-in</button>'
-    + '<span class="muted">Turns done: ' + turns.length + (turns.length ? ' (last ' + esc(fmtD(turns[turns.length - 1])) + ')' : '') + '</span><button class="btn small" data-cturn type="button">Log a turn today</button>'
-    + '<button class="btn small danger" data-cclose type="button">Finish curing</button></div>'
-    + (cureHistoryHTML(x) ? '<details><summary>Weigh history</summary>' + cureHistoryHTML(x) + '</details>' : '') + '</div>';
-}
-function curePathOf(x) { return Store.keys('makes/').filter(p => p.endsWith('.json') && !/^makes\/run-/.test(p)).find(p => { const v = Store.get(p); return v && v.id === x.id; }); }
-function cureSave(x) { const p = curePathOf(x); if (!p) return; Store.put(p, x); Store.put(p.replace(/\.json$/, '.html'), makeReportHtml(x)); }
-const cureOf = (r0, el) => { const m = el.closest('[data-mid]'); return m ? madeList(r0.id).find(y => y.id === +m.dataset.mid) : null; };
-function cureFormHTML(r, run) {
-  const cs = run.cure || [], pct = r.cured_pct || 70;
-  let h = '<h3 style="margin:12px 0 4px">Sausages for the curing weights</h3><p class="help">Weigh each sausage, label it A, B, C… and enter the initial weight. The target is ' + esc(pct) + '% of it. You can add weights later from the Make log while they cure.</p>';
-  if (cs.length) { h += '<table class="curef"><tr><th>Label</th><th>Initial weight (g)</th><th>Note</th></tr>' + cs.map((s, i) => '<tr><td><b>' + esc(s.l) + '</b></td><td><input type="number" step="any" min="0" data-cs="' + i + '" data-cf="w0" value="' + esc(s.w0 == null ? '' : s.w0) + '"></td><td><input type="text" data-cs="' + i + '" data-cf="note" value="' + esc(s.note || '') + '"></td></tr>').join('') + '</table>'; }
-  return h + '<p><button class="btn small" data-addsaus="1" type="button">+ Add a sausage</button> <button class="btn small" data-addsaus="5" type="button">+ Add 5</button></p>';
-}
+
 function makeCardHTML(r, run) {
   const L = madeList(r.id), fld = (l, v) => v && String(v).trim() ? '<p class="nt"><b>' + l + '</b><br>' + esc(v).replace(/\n/g, '<br>') + '</p>' : '';
+  if (run && run.finished) {   // viewing a saved make: its notes are editable here
+    const f = k => run[k] == null ? '' : run[k], inp = (l, k, a) => '<label class="f">' + l + '<input data-ff="' + k + '" ' + (a || '') + ' value="' + esc(f(k)) + '"></label>', ta = (l, k) => '<label class="f">' + l + '<textarea rows="2" data-ff="' + k + '">' + esc(f(k)) + '</textarea></label>';
+    return '<div class="card noprint" id="mk-card"><h2>Make notes</h2><div class="form-grid">' + inp('Result (out of 10)', 'score', 'type="number" min="0" max="10" step="0.5"') + inp('Actual weight made (g)', 'weight', 'inputmode="decimal"') + '</div>'
+      + ta('Observations', 'obs') + ta('Mistakes', 'mist') + ta('Improvements', 'imp') + ta('Notes', 'notes')
+      + '<p><button class="btn" id="mk-back2" type="button">Back to the recipe</button> <button class="btn small" data-mrepcur="1" type="button">Report</button> <button class="btn small danger" data-mdelcur="1" type="button">Delete this make</button></p></div>';
+  }
   let h = '<div class="card noprint" id="mk-card"><h2>Make log</h2>';
   if (!run) h += '<p><button class="btn primary" id="mk-start" type="button">☑ Start a make</button> <span class="muted">Tick off the ingredients and method steps as you go, then save the result and your notes. Each make is kept in Drive, so it works from the PC and the tablet.</span></p>';
   const curing = L.filter(x => x.cure && x.cure.saus && x.cure.saus.length && !x.cure.closed);
-  if (curing.length) h += '<h3 style="margin:12px 0 2px">Curing now</h3>' + curing.map(cureLiveHTML).join('');
+  if (curing.length) h += '<h3 style="margin:12px 0 2px">Curing now</h3>' + curing.map(x => '<div class="nt"><b>' + esc(fmtS(x.start)) + '</b> · ' + esc(sausSummary(x)) + ' <button class="btn small primary" data-open="' + x.id + '" type="button">Open</button></div>').join('');
   const les = L.filter(x => String(x.imp || '').trim() || String(x.mist || '').trim());
   if (les.length) h += '<details class="mk-old" open><summary><b>Lessons from earlier makes</b> <span class="muted">(' + les.length + ' with improvements or mistakes noted)</span></summary>' + les.map(x => '<div class="nt"><b>' + esc(fmtDT(x.start)) + '</b>' + fld('Improvements', x.imp) + fld('Mistakes', x.mist) + '</div>').join('') + '</details>';
   if (run) {
     const f = run.fin || {}, inp = (l, k, a) => '<label class="f">' + l + '<input data-ff="' + k + '" ' + (a || '') + ' value="' + esc(f[k] || '') + '"></label>', ta = (l, k) => '<label class="f">' + l + '<textarea rows="2" data-ff="' + k + '">' + esc(f[k] || '') + '</textarea></label>';
-    h += '<div class="mk-form"><h3 style="margin:10px 0 4px">Save this make</h3><p class="help">Started ' + esc(fmtDT(run.start)) + '. Tick the ingredients and steps above as you go; fill this in when you are done.</p>'
+    h += '<div class="mk-form"><h3 style="margin:10px 0 4px">Save this make</h3><p class="help">Started ' + esc(fmtDT(run.start)) + '. Tick the ingredients and steps above as you go; fill this in when you are done. The saved make opens as a page like this one, where you can add notes and, for cured recipes, interim sausage weights.</p>'
       + '<div class="form-grid">' + inp('Result (out of 10)', 'score', 'type="number" min="0" max="10" step="0.5"') + inp('Actual weight made (g)', 'weight', 'inputmode="decimal"') + '</div>'
       + ta('Observations', 'obs') + ta('Mistakes', 'mist') + ta('Improvements', 'imp') + ta('Notes', 'notes')
-      + (r.cured ? cureFormHTML(r, run) : '')
       + '<p><button class="btn primary" id="mk-save" type="button">Save make</button> <button class="btn" id="mk-cancel" type="button">Cancel make</button></p></div>';
   }
-  if (L.length) h += '<h3 style="margin:12px 0 2px">Earlier makes (' + L.length + ')</h3>' + L.map((x, i) => '<details class="mk-old"><summary><b>' + esc(fmtDT(x.start)) + '</b>' + (x.score !== '' && x.score != null ? ' · ' + esc(x.score) + '/10' : '') + (x.weight ? ' · ' + esc(x.weight) + ' g made' : '') + (x.total ? ' <span class="muted">(batch ≈ ' + Math.round(x.total) + ' g)</span>' : '') + '</summary>'
+  if (L.length) h += '<h3 style="margin:12px 0 2px">Earlier makes (' + L.length + ')</h3>' + L.map((x, i) => '<details class="mk-old"><summary><b>' + esc(fmtDT(x.start)) + '</b>' + (x.score !== '' && x.score != null ? ' · ' + esc(x.score) + '/10' : '') + (x.weight ? ' · ' + esc(x.weight) + ' g made' : '') + (x.total ? ' <span class="muted">(batch ≈ ' + Math.round(x.total) + ' g)</span>' : '') + (x.cure && x.cure.saus && x.cure.saus.length ? ' <span class="muted">· ' + esc(sausSummary(x)) + '</span>' : '') + '</summary>'
     + fld('Observations', x.obs) + fld('Mistakes', x.mist) + fld('Improvements', x.imp) + fld('Notes', x.notes)
-    + (x.cure && x.cure.saus && x.cure.saus.length ? '<div class="cure" data-mid="' + x.id + '"><b>Curing weights</b>' + (x.cure.closed ? ' <span class="muted">(finished ' + esc(fmtD(x.cure.closed)) + ')</span>' : '') + cureTableHTML(x, false) + cureHistoryHTML(x) + '</div>' : '')
-    + '<p><button class="btn small" data-mrep="' + i + '" type="button">Report</button> <button class="btn small danger" data-mdel="' + i + '" type="button">Delete</button></p></details>').join('');
+    + '<p><button class="btn small primary" data-open="' + x.id + '" type="button">Open</button> <button class="btn small" data-mrep="' + i + '" type="button">Report</button> <button class="btn small danger" data-mdel="' + i + '" type="button">Delete</button></p></details>').join('');
   else if (!run) h += '<p class="muted">No makes saved yet.</p>';
   return h + '</div>';
 }
@@ -1770,9 +1863,9 @@ function makeReportHtml(h) {
   return '<!doctype html><meta charset="utf-8"><title>' + e(fmtDT(h.start) + ' ' + h.name) + '</title><style>body{font:14px system-ui;margin:24px;color:#222}table{border-collapse:collapse;margin:6px 0}td,th{border:1px solid #bbb;padding:4px 7px;text-align:left}</style>'
     + '<h1>' + e(h.name) + ', ' + e(fmtDT(h.start)) + '</h1><p>Scaled × ' + e(fmtNum(h.f, 3)) + (h.total ? ' · batch ≈ ' + Math.round(h.total) + ' g' : '') + (h.sub ? ' · pork loin + back fat instead of shoulder / belly' : '') + (h.weight ? ' · actual weight made ' + e(h.weight) + ' g' : '') + (h.score !== '' && h.score != null ? ' · result ' + e(h.score) + '/10' : '') + '</p>'
     + '<h3>Ingredients</h3><table><tr><th></th><th>Ingredient</th><th>Amount</th><th>Unit</th></tr>' + ing + '</table>'
-    + (h.cure && h.cure.saus && h.cure.saus.length ? '<h3>Curing weights (target ' + e(h.cure.pct) + '% of initial)</h3>' + cureTableHTML(h, false) + cureHistoryHTML(h) + ((h.cure.turns || []).length ? '<p>Turns: ' + h.cure.turns.map(t => e(fmtD(t))).join(', ') + '</p>' : '') : '')
     + (h.mise ? '<p>Step 0, mise en place: all ingredients ready at ' + fmtHM(h.mise) + '</p>' : '')
     + (st ? '<h3>Method</h3><table><tr><th></th><th>Step</th><th>Done at</th></tr>' + st + '</table>' : '')
+    + sausReportHtml(h)
     + fl('Observations', h.obs) + fl('Mistakes', h.mist) + fl('Improvements', h.imp) + fl('Notes', h.notes);
 }
 function bindMake(r0, r, run) {
@@ -1782,64 +1875,55 @@ function bindMake(r0, r, run) {
     const c = e.target.closest('[data-sk]'); if (!c) return;
     tickRun(r0.id, 'st', c.dataset.sk, c.checked);
     const li = c.closest('li'); li.classList.toggle('done', c.checked);
-    const ts = li.querySelector('.stts'), rn = getRun(r0.id);
+    const ts = li.querySelector('.stts'), rn = curRun(r0.id);
     ts.textContent = c.checked && rn && rn.st[c.dataset.sk] ? '✓ ' + fmtHM(rn.st[c.dataset.sk]) : '';
     drawMakeBar(r);
   };
+  bindSaus(r0);
   const b1 = $('#mk-start2'), b2 = $('#mk-cancel2'); if (b1) b1.onclick = () => startMake(r0); if (b2) b2.onclick = () => cancelMake(r0);
   const card = $('#mk-card'); if (!card) return;
+  const delMake = async x => {
+    if (!(await confirmBox('<h3>Delete this make?</h3><p>The make of ' + esc(fmtDT(x.start)) + ' and its report are removed from Drive.' + (x.cure && x.cure.cal ? ' Its calendar events are not removed: use Remove from calendar first if you want them gone.' : '') + '</p>', 'Delete', true))) return false;
+    Store.keys('makes/').filter(isMakePath).forEach(p => { const v = Store.get(p); if (v && v.id === x.id) { Store.del(p); Store.del(p.replace(/\.json$/, '.html')); } });
+    if (V.viewMake === x.id) V.viewMake = null;
+    return true;
+  };
+  const dlReport = x => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([makeReportHtml(x)], { type: 'text/html' })); a.download = fmtDT(x.start).replace(':', '') + ' ' + x.name + '.html'; a.click(); };
   card.onchange = e => {
-    const cs = e.target.closest('[data-cs]'), rn = getRun(r0.id);
-    if (cs && rn && rn.cure && rn.cure[+cs.dataset.cs]) { rn.cure[+cs.dataset.cs][cs.dataset.cf] = cs.dataset.cf === 'w0' ? cs.value : cs.value; Store.put(runPath(r0.id), rn); return; }
-    const cn = e.target.closest('[data-cn]'); if (cn) { const x = cureOf(r0, cn); if (x && x.cure.saus[+cn.dataset.cn]) { x.cure.saus[+cn.dataset.cn].note = cn.value; cureSave(x); } return; }
-    const t = e.target.closest('[data-ff]'); if (!t || !rn) return; rn.fin = rn.fin || {}; rn.fin[t.dataset.ff] = t.value; Store.put(runPath(r0.id), rn); };
+    const rn = curRun(r0.id), t = e.target.closest('[data-ff]'); if (!t || !rn) return;
+    if (rn.finished) rn[t.dataset.ff] = t.value; else { rn.fin = rn.fin || {}; rn.fin[t.dataset.ff] = t.value; }
+    putRun(rn);
+  };
   card.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.addsaus) { const rn = getRun(r0.id); if (!rn) return; rn.cure = rn.cure || []; for (let k = 0; k < +b.dataset.addsaus; k++) rn.cure.push({ l: sausLetter(rn.cure.length), w0: '', note: '' }); Store.put(runPath(r0.id), rn); return renderRecipe(); }
-    if (b.dataset.ccal != null || b.dataset.ccalrm != null) {
-      const x = cureOf(r0, b); if (!x) return;
-      if (!Drive.calAdd) { toast('Google Calendar is not available in test mode', true); return; }
-      try {
-        if (b.dataset.ccal != null) { b.disabled = true; b.textContent = 'Adding…'; const res = await Drive.calAdd(CAL_NAME, planEvents(x)); x.cure.cal = res; cureSave(x); toast(res.items.length + ' events added to ' + CAL_NAME); }
-        else { const n = await Drive.calRemove(x.cure.cal.calId, x.cure.cal.items.map(i => i.id)); x.cure.cal = null; cureSave(x); toast(n + ' events removed'); }
-      } catch (er) { toast('Calendar: ' + (er.message || er), true); }
-      return renderRecipe();
-    }
-    if (b.dataset.cwsave != null || b.dataset.cturn != null || b.dataset.cclose != null) {
-      const x = cureOf(r0, b); if (!x) return; const box = b.closest('[data-mid]');
-      if (b.dataset.cwsave != null) {
-        const dv = box.querySelector('[data-cdate]').value, t = dv ? Date.parse(dv + 'T12:00:00') : Date.now(); let n = 0;
-        box.querySelectorAll('[data-cw]').forEach(i => { const v = parseFloat(String(i.value).replace(',', '.')); if (!isNaN(v) && v > 0) { const s = x.cure.saus[+i.dataset.cw]; s.w = (s.w || []).filter(y => y.t !== t); s.w.push({ t, w: v }); s.w.sort((a, c) => a.t - c.t); n++; } });
-        if (!n) { toast('Enter at least one weight', true); return; }
-      } else if (b.dataset.cturn != null) { (x.cure.turns = x.cure.turns || []).push(Date.now()); }
-      else { if (!(await confirmBox('<h3>Finish curing?</h3><p>The weights are kept in the make log, but this make leaves the Curing now list.</p>', 'Finish curing'))) return; x.cure.closed = Date.now();
-        if (x.cure.cal && Drive.calRemove) { try { const today = fmtD(Date.now()), fut = x.cure.cal.items.filter(i => i.date > today); if (fut.length) { await Drive.calRemove(x.cure.cal.calId, fut.map(i => i.id)); x.cure.cal.items = x.cure.cal.items.filter(i => i.date <= today); toast(fut.length + ' future calendar events removed'); } } catch (er) { toast('Could not remove future calendar events: ' + (er.message || er), true); } } }
-      cureSave(x); return renderRecipe();
-    }
+    if (b.dataset.open) { V.viewMake = +b.dataset.open; renderRecipe(); const m = $('#main'); if (m) m.scrollTop = 0; return; }
+    if (b.id === 'mk-back2') { V.viewMake = null; renderRecipe(); const m = $('#main'); if (m) m.scrollTop = 0; return; }
+    if (b.dataset.mrepcur) { const x = curRun(r0.id); if (x) dlReport(x); return; }
+    if (b.dataset.mdelcur) { const x = curRun(r0.id); if (x && await delMake(x)) renderRecipe(); return; }
     if (b.id === 'mk-start') return startMake(r0);
     if (b.id === 'mk-cancel') return cancelMake(r0);
     if (b.id === 'mk-save') {
       const rn = getRun(r0.id); if (!rn) return;
+      let cure = rn.cure, blanks = 0;
+      if (cure) { const ok = cure.saus.filter(s => +String(s.w0).replace(',', '.') > 0); blanks = cure.saus.length - ok.length; }
+      if (blanks && !(await confirmBox('<h3>Sausages without a weight</h3><p>' + blanks + ' sausage' + (blanks > 1 ? 's have' : ' has') + ' no initial weight and will be left out. Save anyway?</p>', 'Save anyway'))) return;
+      if (cure) { cure.saus = cure.saus.filter(s => +String(s.w0).replace(',', '.') > 0).map(s => Object.assign(s, { w0: +String(s.w0).replace(',', '.') })); if (!cure.saus.length) cure = null; }
       const sc = scaleState[r0.id], useSub = !!(sc && sc.sub && canSub(r0)), rr = useSub ? subRecipe(r0) : r0, f = factorOf(rr), an = saltAnalysis(rr, f), keys = ingKeys(rr), fin = rn.fin || {};
       const rec = {
-        id: rn.id, rid: r0.id, name: r0.name, start: rn.start, finished: Date.now(), f, total: Math.round(an.total * 10) / 10, sub: useSub,
+        id: rn.id, rid: r0.id, name: r0.name, start: rn.start, finished: Date.now(), f, total: Math.round(an.total * 10) / 10, sub: useSub, sc: clone(sc || null),
+        ing: rn.ing, st: rn.st,
         ings: rr.ingredients.map((i, k) => ({ grp: i.grp || '', name: i.name, amount: i.amount == null ? null : Math.round(i.amount * f * 1000) / 1000, unit: i.unit || '', done: !!rn.ing[keys[k]] })),
         steps: methodSteps(rr).map((t, n) => ({ t, done: rn.st[n] || null })), mise: rn.st.mise || null,
-        cure: (rn.cure || []).filter(s => s.w0 !== '' && s.w0 != null && +s.w0 > 0).length ? { pct: r0.cured_pct || 70, plan: clone(r0.cure_plan || {}), cal: null, closed: null, turns: [], saus: rn.cure.filter(s => s.w0 !== '' && s.w0 != null && +s.w0 > 0).map(s => ({ l: s.l, w0: +s.w0, note: s.note || '', w: [] })) } : null,
+        cure,
         score: fin.score || '', weight: fin.weight || '', obs: fin.obs || '', mist: fin.mist || '', imp: fin.imp || '', notes: fin.notes || ''
       };
       const nm = fmtDT(rec.start).replace(':', '') + ' ' + String(r0.name).replace(/[\\/:*?"<>|]/g, '-').slice(0, 60);
       Store.put('makes/' + nm + '.json', rec); Store.put('makes/' + nm + '.html', makeReportHtml(rec)); Store.del(runPath(r0.id));
-      toast('Make saved'); return renderRecipe();
+      toast('Make saved'); if (rec.cure) V.viewMake = rec.id; return renderRecipe();
     }
     const L = madeList(r0.id);
-    if (b.dataset.mrep != null) { const x = L[+b.dataset.mrep]; if (!x) return; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([makeReportHtml(x)], { type: 'text/html' })); a.download = fmtDT(x.start).replace(':', '') + ' ' + x.name + '.html'; a.click(); return; }
-    if (b.dataset.mdel != null) {
-      const x = L[+b.dataset.mdel]; if (!x) return;
-      if (!(await confirmBox('<h3>Delete this make?</h3><p>The make of ' + esc(fmtDT(x.start)) + ' and its report are removed from Drive.</p>', 'Delete', true))) return;
-      Store.keys('makes/').filter(p => p.endsWith('.json') && !/^makes\/run-/.test(p)).forEach(p => { const v = Store.get(p); if (v && v.id === x.id) { Store.del(p); Store.del(p.replace(/\.json$/, '.html')); } });
-      renderRecipe();
-    }
+    if (b.dataset.mrep != null) { const x = L[+b.dataset.mrep]; if (x) dlReport(x); return; }
+    if (b.dataset.mdel != null) { const x = L[+b.dataset.mdel]; if (x && await delMake(x)) renderRecipe(); }
   };
 }
 
@@ -1875,9 +1959,10 @@ function renderRecipe() {
   if (!r0) { m.innerHTML = '<div class="empty">No recipes in this tab yet.<br><br><button class="btn primary" id="first-new">＋ Add a recipe</button></div>'; $('#first-new').onclick = newRecipe; return; }
   V.id = r0.id;
   if (V.edit) return renderEditor();
+  if (V.viewMake) { const vx = madeList(r0.id).find(h => h.id === V.viewMake); if (vx) scaleState[r0.id] = vx.sc ? clone(vx.sc) : { mode: 'total', ing: '', target: null, total: vx.total, sub: !!vx.sub }; else V.viewMake = null; }
   const sc = getScale(r0); if (sc.sub && !canSub(r0)) sc.sub = false;
   const r = sc.sub ? subRecipe(r0) : r0, names = scalable(r), subP = canSub(r0) ? subParts(r0) : null;
-  const ingSel = r.ingredients.find(i => i.name === sc.ing), run = getRun(r0.id);
+  const ingSel = r.ingredients.find(i => i.name === sc.ing), run = curRun(r0.id), savedView = !!(run && run.finished);
   m.innerHTML = `
   <div class="rhead">
     <h1>${esc(r.name)}</h1>
@@ -1894,8 +1979,8 @@ function renderRecipe() {
     </div>
   </div>
   ${run ? '<div id="mk-bar" class="mvbar noprint"></div>' : ''}
-  <div class="mkbtns noprint"><button class="btn primary" id="mk-start2" type="button" ${run ? 'disabled' : ''}>☑ Start Make</button> <button class="btn danger" id="mk-cancel2" type="button" ${run ? '' : 'disabled'}>Cancel</button></div>
-  <div class="card make noprint"><h2>Make this recipe</h2>
+  <div class="mkbtns noprint" ${savedView ? 'hidden' : ''}><button class="btn primary" id="mk-start2" type="button" ${run ? 'disabled' : ''}>☑ Start Make</button> <button class="btn danger" id="mk-cancel2" type="button" ${run ? '' : 'disabled'}>Cancel</button></div>
+  <div class="card make noprint" ${savedView ? 'hidden' : ''}><h2>Make this recipe</h2>
     <div class="scale">
       ${subP ? `<label class="subtick" title="No shoulder or belly? Swap those lines for pork loin and back fat"><input type="checkbox" id="sc-sub" style="width:auto" ${sc.sub ? 'checked' : ''}> <b>Pork substitute</b> (loin + back fat)</label>` : ''}
       <label><input type="radio" name="smode" value="ing" ${sc.mode === 'ing' ? 'checked' : ''}> By ingredient</label>
@@ -1914,15 +1999,17 @@ function renderRecipe() {
     ${names.length ? '' : '<p class="help">None of the ingredients has a weight yet, so there is nothing to scale.</p>'}
   </div>
   <div class="printonly muted" id="print-scale"></div>
-  ${run ? '<div class="card" id="step0-card"><h2>Step 0: Mise en place</h2><p style="margin:0">Weigh out every ingredient and have it ready: tick each one in the Ingredients table below. <b id="mise-ts"></b></p></div>' : ''}
+  ${run && !savedView ? '<div class="card" id="step0-card"><h2>Step 0: Mise en place</h2><p style="margin:0">Weigh out every ingredient and have it ready: tick each one in the Ingredients table below. <b id="mise-ts"></b></p></div>' : ''}
   <div class="card"><h2>Ingredients</h2><div id="amounts"></div></div>
   ${collOf(r) === 'sausage' ? '<div class="card" id="checks-card" style="display:none"><h2>Salt &amp; cure check</h2><div id="checks"></div></div>' : '<div class="card" id="saltan-card" style="display:none"><h2>Salt analysis</h2><div id="saltan"></div></div>'}
   <div class="card" id="fatan-card" style="display:none"><h2>Fat analysis</h2><div id="fatan"></div></div>
   <div class="card" id="method-card"><h2>Method</h2><div class="rich">${run ? '' : '<ol class="s0" start="0"><li><b>Step 0: Mise en place.</b> Weigh out every ingredient and have it ready (see the ingredients above).</li></ol>'}${steps(r.method, run)}</div></div>
+  <div id="saus-wrap">${sausCardHTML(r0, run)}</div>
   ${r.notes.trim() ? `<div class="card"><h2>Notes</h2><div class="rich">${rich(r.notes)}</div></div>` : ''}
   ${makeCardHTML(r0, run)}
   <div class="card noprint"><h2>Source file</h2><div class="filebar">${r.source ? `<code>${esc(linkName(r.source))}</code><button class="btn small" id="a-src">Open file</button><button class="btn small" id="a-srcf">Show in folder</button><button class="btn small" id="a-srcn">Replace…</button>` : `<span class="muted">No source file yet.</span><button class="btn small" id="a-srcn">Attach file…</button>`}<input type="file" id="a-srcpick" hidden></div></div>
   <p class="muted noprint" style="font-size:calc(12px*var(--ts,1))">Last saved ${esc(r.updated_at)}</p>`;
+  m.classList.toggle('savedmake', savedView);
   drawAmounts(r);
   bindMake(r0, r, run);
   [['#saltline', 'salt', 'salt'], ['#fatline', 'fat', 'fat']].forEach(([sel, kind, w]) => { const e = $(sel); if (!e) return; e.classList.add('clk'); e.title = 'Click for the detailed ' + w + ' analysis'; e.onclick = () => showAnalysis(r, kind); });
@@ -2041,7 +2128,7 @@ function drawAmounts(r) {
   const f = factorOf(r), c = calc(r, f), base = calc(r, 1);
   const fe = $('#sc-factor'); if (fe) fe.textContent = '× ' + fmtNum(f, 3) + ' · batch ≈ ' + fmtNum(c.total) + ' g';
   const ps = $('#print-scale'); if (ps) ps.textContent = 'Scaled × ' + fmtNum(f, 3) + ' · batch ≈ ' + fmtNum(c.total) + ' g' + (r.ingredients.some(i => i._sub) ? ' · pork loin + back fat instead of shoulder / belly' : '');
-  const sa = collOf(r) === 'sausage', run = getRun(r.id), keys = ingKeys(r), ncol = (sa ? 5 : 4) + (run ? 1 : 0);
+  const sa = collOf(r) === 'sausage', run = curRun(r.id), keys = ingKeys(r), ncol = (sa ? 5 : 4) + (run ? 1 : 0);
   let h = '<table><thead><tr>' + (run ? '<th class="tk"></th>' : '') + '<th>Ingredient</th><th class="num">Amount</th><th>Unit</th>' + (sa ? '<th class="num">% of meat</th>' : '') + '<th>Note</th></tr></thead><tbody>', last = null;
   r.ingredients.forEach((i, ix) => {
     if ((i.grp || '') !== last) { last = i.grp || ''; if (last) h += '<tr class="grp"><td colspan="' + ncol + '">' + esc(last) + '</td></tr>'; }

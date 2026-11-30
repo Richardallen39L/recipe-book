@@ -1,5 +1,11 @@
-Recipe Book v3.29.0 (web, Google Drive)
+Recipe Book v3.30.0 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.30.0
+- Sausages made: during a make of a recipe with a curing period, a Sausages made card sits under the Method. Add sausages (labels A to Z, date added automatically), type each initial weight and see its target (the recipe's cured %, 70 by default) straight away, with a note per sausage.
+- A saved make now opens as the same recipe page (pink background, Saved make bar) instead of an HTML file: press Open under Curing now or Earlier makes in the Make log. Ticks and times are kept and editable, the Make notes can be edited, and each sausage has an Add weigh-in row (date and weight). After every weigh-in the app shows the weight, % of initial and an estimated end-of-cure date, using the weight lost so far (the last two weigh-ins once they are at least 2 days apart, as drying slows down). The summary line gives the latest estimated end of curing.
+- Turns, Finish curing and the Google Calendar buttons moved into this page. Back to the recipe returns to the normal page. The HTML report is still there as a download.
+- Older saved makes open the same way.
 
 New in 3.29.0
 - Optional Curing plan in the recipe editor (shown when the recipe has a curing period): weigh-in days, turn days and a ready day, counted from the day of the make (e.g. 7, 14, 21 / 1-7, 8-28/2 / 42; a w means weeks).
