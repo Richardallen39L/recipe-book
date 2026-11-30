@@ -1,5 +1,10 @@
-Recipe Book v3.26.1 (web, Google Drive)
+Recipe Book v3.27.0 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.27.0
+- Start Make and Cancel buttons just above the Make this recipe card.
+- Every recipe now shows Step 0, Mise en place, at the top of the Method; once a make is started it carries a tick list of the (scaled) ingredients, kept in step with the Ingredients table, and records when everything was ready.
+- Start Make warns if the recipe has no method steps apart from Step 0.
 
 New in 3.26.1
 - Fix for loading stalling part-way: every Drive read now times out after 25 s, retries on rate-limit/5xx errors with backoff, and a stuck sign-in popup gives up after 45 s. Recipes are fetched 4 at a time, the status shows 'Loading from Drive... (n of N)', the list refreshes as files arrive, and any file that cannot be read is named in the Drive status panel.

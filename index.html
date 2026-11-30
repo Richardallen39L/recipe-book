@@ -155,6 +155,8 @@ header.top .btn{padding:6px 10px;font-size:calc(13px*var(--ts,1))}
 .nbody{white-space:pre-wrap;word-break:break-word}
 .sfgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px;align-items:end;margin-top:10px}
 .sfrow{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+.mkbtns{display:flex;gap:8px;margin:0 0 10px}.mkbtns .btn[disabled]{opacity:.45;cursor:default}
+ol.s0{padding-left:22px;margin:0 0 6px}ol.s0>li{margin-bottom:4px}ul.mise{list-style:none;margin:6px 0 4px;padding:0;columns:2 260px}ul.mise li{break-inside:avoid;margin:2px 0}ul.mise li.done .stt{opacity:.55;text-decoration:line-through}
 .sfrow label.chk{display:inline-flex;gap:5px;align-items:center;font-size:calc(13px*var(--ts,1));cursor:pointer}
 .sfrow .lbl{font-size:calc(12px*var(--ts,1));color:var(--muted);text-transform:uppercase;letter-spacing:.5px;font-weight:700}
 .sr{display:block;padding:9px 12px;border:1px solid var(--line);border-left:5px solid var(--cat,#8aa);border-radius:8px;background:#fff;margin:6px 0;cursor:pointer;color:inherit;text-decoration:none}
@@ -265,7 +267,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.26.1';
+const VERSION = '3.27.0';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -1627,6 +1629,41 @@ function drawMakeBar(r) {
   el.innerHTML = '<b>Make in progress</b><span>started ' + fmtHM(run.start) + '</span><span>ingredients ' + di + ' / ' + ni + '</span><span>steps ' + ds + ' / ' + ns + '</span><button class="btn small primary" id="mk-jump" type="button">Save this make…</button>';
   $('#mk-jump').onclick = () => { const c = $('#mk-card'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 }
+
+function miseVisible(i) { return !(i._sub === 'replaced' && !(i.amount * 1)); }
+function drawMise(r, f) {
+  const el = $('#mise'); if (!el) return;
+  const run = getRun(r.id), keys = ingKeys(r);
+  if (!run) { el.innerHTML = ''; return; }
+  let h = '<ul class="mise">';
+  r.ingredients.forEach((i, ix) => {
+    if (!miseVisible(i)) return;
+    const on = !!run.ing[keys[ix]], amt = i.amount == null ? '' : fmtNum(i.amount * f) + (i.unit ? ' ' + i.unit : '');
+    h += '<li class="' + (on ? 'done' : '') + '"><label class="stp"><input type="checkbox" data-ik="' + esc(keys[ix]) + '"' + (on ? ' checked' : '') + '><span><span class="stt">' + esc(i.name) + (amt ? ' <b>' + esc(amt) + '</b>' : '') + '</span></span></label></li>';
+  });
+  el.innerHTML = h + '</ul>';
+}
+function tickIng(r, key, on) {
+  tickRun(r.id, 'ing', key, on);
+  const run = getRun(r.id); if (!run) return;
+  const keys = ingKeys(r), need = r.ingredients.map((i, ix) => miseVisible(i) ? keys[ix] : null).filter(Boolean);
+  const all = need.length > 0 && need.every(k => run.ing[k]);
+  if (all && !run.st.mise) { run.st.mise = Date.now(); Store.put(runPath(r.id), run); }
+  else if (!all && run.st.mise) { delete run.st.mise; Store.put(runPath(r.id), run); }
+  document.querySelectorAll('[data-ik]').forEach(c => { if (c.dataset.ik !== key) return; c.checked = on; const x = c.closest('tr,li'); if (x) x.classList.toggle('done', on); });
+  const ms = $('#mise-ts'); if (ms) ms.textContent = run.st.mise ? '✓ all ready at ' + fmtHM(run.st.mise) : '';
+  drawMakeBar(r);
+}
+async function startMake(r0) {
+  if (getRun(r0.id)) return;
+  if (!methodSteps(r0).length && !(await confirmBox('<h3>No method yet</h3><p>This recipe has no method steps, only Step 0 (Mise en place). Start the make anyway?</p>', 'Start anyway'))) return;
+  Store.put(runPath(r0.id), { id: Date.now(), rid: r0.id, name: r0.name, start: Date.now(), ing: {}, st: {}, fin: { score: '', weight: '', obs: '', mist: '', imp: '', notes: '' } });
+  renderRecipe();
+}
+async function cancelMake(r0) {
+  if (!getRun(r0.id)) return;
+  if (await confirmBox('<h3>Cancel this make?</h3><p>The ticks and anything you typed for this make are discarded.</p>', 'Cancel make', true)) { Store.del(runPath(r0.id)); renderRecipe(); }
+}
 function makeCardHTML(r, run) {
   const L = madeList(r.id), fld = (l, v) => v && String(v).trim() ? '<p class="nt"><b>' + l + '</b><br>' + esc(v).replace(/\n/g, '<br>') + '</p>' : '';
   let h = '<div class="card noprint" id="mk-card"><h2>Make log</h2>';
@@ -1653,6 +1690,7 @@ function makeReportHtml(h) {
   return '<!doctype html><meta charset="utf-8"><title>' + e(fmtDT(h.start) + ' ' + h.name) + '</title><style>body{font:14px system-ui;margin:24px;color:#222}table{border-collapse:collapse;margin:6px 0}td,th{border:1px solid #bbb;padding:4px 7px;text-align:left}</style>'
     + '<h1>' + e(h.name) + ', ' + e(fmtDT(h.start)) + '</h1><p>Scaled × ' + e(fmtNum(h.f, 3)) + (h.total ? ' · batch ≈ ' + Math.round(h.total) + ' g' : '') + (h.sub ? ' · pork loin + back fat instead of shoulder / belly' : '') + (h.weight ? ' · actual weight made ' + e(h.weight) + ' g' : '') + (h.score !== '' && h.score != null ? ' · result ' + e(h.score) + '/10' : '') + '</p>'
     + '<h3>Ingredients</h3><table><tr><th></th><th>Ingredient</th><th>Amount</th><th>Unit</th></tr>' + ing + '</table>'
+    + (h.mise ? '<p>Step 0, mise en place: all ingredients ready at ' + fmtHM(h.mise) + '</p>' : '')
     + (st ? '<h3>Method</h3><table><tr><th></th><th>Step</th><th>Done at</th></tr>' + st + '</table>' : '')
     + fl('Observations', h.obs) + fl('Mistakes', h.mist) + fl('Improvements', h.imp) + fl('Notes', h.notes);
 }
@@ -1667,19 +1705,20 @@ function bindMake(r0, r, run) {
     ts.textContent = c.checked && rn && rn.st[c.dataset.sk] ? '✓ ' + fmtHM(rn.st[c.dataset.sk]) : '';
     drawMakeBar(r);
   };
+  const b1 = $('#mk-start2'), b2 = $('#mk-cancel2'); if (b1) b1.onclick = () => startMake(r0); if (b2) b2.onclick = () => cancelMake(r0);
   const card = $('#mk-card'); if (!card) return;
   card.onchange = e => { const t = e.target.closest('[data-ff]'), rn = getRun(r0.id); if (!t || !rn) return; rn.fin = rn.fin || {}; rn.fin[t.dataset.ff] = t.value; Store.put(runPath(r0.id), rn); };
   card.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'mk-start') { Store.put(runPath(r0.id), { id: Date.now(), rid: r0.id, name: r0.name, start: Date.now(), ing: {}, st: {}, fin: { score: '', weight: '', obs: '', mist: '', imp: '', notes: '' } }); return renderRecipe(); }
-    if (b.id === 'mk-cancel') { if (await confirmBox('<h3>Cancel this make?</h3><p>The ticks and anything you typed for this make are discarded.</p>', 'Cancel make', true)) { Store.del(runPath(r0.id)); renderRecipe(); } return; }
+    if (b.id === 'mk-start') return startMake(r0);
+    if (b.id === 'mk-cancel') return cancelMake(r0);
     if (b.id === 'mk-save') {
       const rn = getRun(r0.id); if (!rn) return;
       const sc = scaleState[r0.id], useSub = !!(sc && sc.sub && canSub(r0)), rr = useSub ? subRecipe(r0) : r0, f = factorOf(rr), an = saltAnalysis(rr, f), keys = ingKeys(rr), fin = rn.fin || {};
       const rec = {
         id: rn.id, rid: r0.id, name: r0.name, start: rn.start, finished: Date.now(), f, total: Math.round(an.total * 10) / 10, sub: useSub,
         ings: rr.ingredients.map((i, k) => ({ grp: i.grp || '', name: i.name, amount: i.amount == null ? null : Math.round(i.amount * f * 1000) / 1000, unit: i.unit || '', done: !!rn.ing[keys[k]] })),
-        steps: methodSteps(rr).map((t, n) => ({ t, done: rn.st[n] || null })),
+        steps: methodSteps(rr).map((t, n) => ({ t, done: rn.st[n] || null })), mise: rn.st.mise || null,
         score: fin.score || '', weight: fin.weight || '', obs: fin.obs || '', mist: fin.mist || '', imp: fin.imp || '', notes: fin.notes || ''
       };
       const nm = fmtDT(rec.start).replace(':', '') + ' ' + String(r0.name).replace(/[\\/:*?"<>|]/g, '-').slice(0, 60);
@@ -1748,6 +1787,7 @@ function renderRecipe() {
     </div>
   </div>
   ${run ? '<div id="mk-bar" class="mvbar noprint"></div>' : ''}
+  <div class="mkbtns noprint"><button class="btn primary" id="mk-start2" type="button" ${run ? 'disabled' : ''}>☑ Start Make</button> <button class="btn danger" id="mk-cancel2" type="button" ${run ? '' : 'disabled'}>Cancel</button></div>
   <div class="card make noprint"><h2>Make this recipe</h2>
     <div class="scale">
       ${subP ? `<label class="subtick" title="No shoulder or belly? Swap those lines for pork loin and back fat"><input type="checkbox" id="sc-sub" style="width:auto" ${sc.sub ? 'checked' : ''}> <b>Pork substitute</b> (loin + back fat)</label>` : ''}
@@ -1770,7 +1810,7 @@ function renderRecipe() {
   <div class="card"><h2>Ingredients</h2><div id="amounts"></div></div>
   ${collOf(r) === 'sausage' ? '<div class="card" id="checks-card" style="display:none"><h2>Salt &amp; cure check</h2><div id="checks"></div></div>' : '<div class="card" id="saltan-card" style="display:none"><h2>Salt analysis</h2><div id="saltan"></div></div>'}
   <div class="card" id="fatan-card" style="display:none"><h2>Fat analysis</h2><div id="fatan"></div></div>
-  ${r.method.trim() ? `<div class="card" id="method-card"><h2>Method</h2><div class="rich">${steps(r.method, run)}</div></div>` : ''}
+  <div class="card" id="method-card"><h2>Method</h2><div class="rich"><ol class="s0" start="0"><li><b>Step 0: Mise en place.</b> Weigh out every ingredient and have it ready${run ? ' <span class="stts" id="mise-ts">' + (run.st && run.st.mise ? '✓ all ready at ' + fmtHM(run.st.mise) : '') + '</span>' : ' (see the ingredients above)'}<div id="mise"></div></li></ol>${steps(r.method, run)}</div></div>
   ${r.notes.trim() ? `<div class="card"><h2>Notes</h2><div class="rich">${rich(r.notes)}</div></div>` : ''}
   ${makeCardHTML(r0, run)}
   <div class="card noprint"><h2>Source file</h2><div class="filebar">${r.source ? `<code>${esc(linkName(r.source))}</code><button class="btn small" id="a-src">Open file</button><button class="btn small" id="a-srcf">Show in folder</button><button class="btn small" id="a-srcn">Replace…</button>` : `<span class="muted">No source file yet.</span><button class="btn small" id="a-srcn">Attach file…</button>`}<input type="file" id="a-srcpick" hidden></div></div>
@@ -1904,7 +1944,8 @@ function drawAmounts(r) {
   });
   h += '</tbody></table>';
   $('#amounts').innerHTML = h;
-  $('#amounts').onchange = e => { const c = e.target.closest('[data-ik]'); if (!c) return; tickRun(r.id, 'ing', c.dataset.ik, c.checked); c.closest('tr').classList.toggle('done', c.checked); drawMakeBar(r); };
+  $('#amounts').onchange = e => { const c = e.target.closest('[data-ik]'); if (!c) return; tickIng(r, c.dataset.ik, c.checked); };
+  drawMise(r, f); { const mi = $('#mise'); if (mi) mi.onchange = e => { const c = e.target.closest('[data-ik]'); if (c) tickIng(r, c.dataset.ik, c.checked); }; }
   $('#amounts').onclick = e => { const u = e.target.closest('.unk'); if (u) { addNormDialog(u.dataset.unk, () => renderRecipe()); return; } if (e.target.closest('.upfi')) showAdditives(r); };
   if (sa) { drawSaltLine(r, f, c); drawChecks(r, c, base); } else drawSaltOther(r, f);
   drawFat(r, f);
