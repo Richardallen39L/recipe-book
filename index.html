@@ -101,7 +101,7 @@ button.unk{border:1px dashed #d98a00;background:#fff6dd;color:#8a5a00;border-rad
 a.unk-rec{color:var(--accent);text-decoration:underline dotted;cursor:pointer}
 .unkname::before{content:'“'} .unkname::after{content:'”'} .unkname{color:#8a5a00}
 input.unkin{border-color:#d98a00;border-style:dashed}
-div.mvbar{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;margin:6px 0;background:var(--accent-soft);border:1px solid var(--accent);border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.14)}
+div.mvbar{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;margin:6px 0;background:var(--accent-soft);border:1px solid var(--accent);border-bottom:5px solid var(--accent);border-radius:8px;box-shadow:0 3px 8px rgba(0,0,0,.2);font-weight:500}
 div.mvbar span{flex:1;min-width:160px}
 tr.mvsel td{background:var(--accent-soft)}
 tr.sub-out td{color:var(--muted)} tr.sub-out td:first-child{text-decoration:line-through} tr.sub-in td{background:var(--accent-soft)} .subtag{font-size:calc(12px*var(--ts,1));color:var(--accent);font-weight:600}
@@ -155,8 +155,9 @@ header.top .btn{padding:6px 10px;font-size:calc(13px*var(--ts,1))}
 .nbody{white-space:pre-wrap;word-break:break-word}
 .sfgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px;align-items:end;margin-top:10px}
 .sfrow{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+.cure{margin:10px 0;padding:8px;border:1px solid var(--accent);border-radius:8px}.cure table{border-collapse:collapse;width:100%;margin:6px 0}.cure td,.cure th{border:1px solid #cfc8bd;padding:3px 6px;text-align:left}.cure td.num,.cure th.num{text-align:right}.cure input[type=number],.cure input[type=text]{width:100%;min-width:70px}.cure tr.ok td{background:#e5f3e5}.cure .row-b{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
 .mkbtns{display:flex;gap:8px;margin:0 0 10px}.mkbtns .btn[disabled]{opacity:.45;cursor:default}
-ol.s0{padding-left:22px;margin:0 0 6px}ol.s0>li{margin-bottom:4px}ul.mise{list-style:none;margin:6px 0 4px;padding:0;columns:2 260px}ul.mise li{break-inside:avoid;margin:2px 0}ul.mise li.done .stt{opacity:.55;text-decoration:line-through}
+ol.s0{padding-left:22px;margin:0 0 6px}ol.s0>li{margin-bottom:4px}ul.mise-unused{list-style:none;margin:6px 0 4px;padding:0;columns:2 260px}ul.mise li{break-inside:avoid;margin:2px 0}ul.mise li.done .stt{opacity:.55;text-decoration:line-through}
 .sfrow label.chk{display:inline-flex;gap:5px;align-items:center;font-size:calc(13px*var(--ts,1));cursor:pointer}
 .sfrow .lbl{font-size:calc(12px*var(--ts,1));color:var(--muted);text-transform:uppercase;letter-spacing:.5px;font-weight:700}
 .sr{display:block;padding:9px 12px;border:1px solid var(--line);border-left:5px solid var(--cat,#8aa);border-radius:8px;background:#fff;margin:6px 0;cursor:pointer;color:inherit;text-decoration:none}
@@ -267,7 +268,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.27.0';
+const VERSION = '3.28.0';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -1631,17 +1632,11 @@ function drawMakeBar(r) {
 }
 
 function miseVisible(i) { return !(i._sub === 'replaced' && !(i.amount * 1)); }
-function drawMise(r, f) {
-  const el = $('#mise'); if (!el) return;
-  const run = getRun(r.id), keys = ingKeys(r);
-  if (!run) { el.innerHTML = ''; return; }
-  let h = '<ul class="mise">';
-  r.ingredients.forEach((i, ix) => {
-    if (!miseVisible(i)) return;
-    const on = !!run.ing[keys[ix]], amt = i.amount == null ? '' : fmtNum(i.amount * f) + (i.unit ? ' ' + i.unit : '');
-    h += '<li class="' + (on ? 'done' : '') + '"><label class="stp"><input type="checkbox" data-ik="' + esc(keys[ix]) + '"' + (on ? ' checked' : '') + '><span><span class="stt">' + esc(i.name) + (amt ? ' <b>' + esc(amt) + '</b>' : '') + '</span></span></label></li>';
-  });
-  el.innerHTML = h + '</ul>';
+function drawMise(r) {
+  const el = $('#mise-ts'); if (!el) return;
+  const run = getRun(r.id); if (!run) { el.textContent = ''; return; }
+  const keys = ingKeys(r), need = r.ingredients.map((i, ix) => miseVisible(i) ? keys[ix] : null).filter(Boolean), n = need.filter(k => run.ing[k]).length;
+  el.textContent = n + ' of ' + need.length + ' ingredients ready' + (run.st.mise ? ' · ✓ all ready at ' + fmtHM(run.st.mise) : '');
 }
 function tickIng(r, key, on) {
   tickRun(r.id, 'ing', key, on);
@@ -1651,7 +1646,7 @@ function tickIng(r, key, on) {
   if (all && !run.st.mise) { run.st.mise = Date.now(); Store.put(runPath(r.id), run); }
   else if (!all && run.st.mise) { delete run.st.mise; Store.put(runPath(r.id), run); }
   document.querySelectorAll('[data-ik]').forEach(c => { if (c.dataset.ik !== key) return; c.checked = on; const x = c.closest('tr,li'); if (x) x.classList.toggle('done', on); });
-  const ms = $('#mise-ts'); if (ms) ms.textContent = run.st.mise ? '✓ all ready at ' + fmtHM(run.st.mise) : '';
+  drawMise(r);
   drawMakeBar(r);
 }
 async function startMake(r0) {
@@ -1664,10 +1659,53 @@ async function cancelMake(r0) {
   if (!getRun(r0.id)) return;
   if (await confirmBox('<h3>Cancel this make?</h3><p>The ticks and anything you typed for this make are discarded.</p>', 'Cancel make', true)) { Store.del(runPath(r0.id)); renderRecipe(); }
 }
+
+/* ---- curing track: every sausage weighed, labelled A to Z, target = cured % of its initial weight ---- */
+const sausLetter = n => n < 26 ? String.fromCharCode(65 + n) : String.fromCharCode(64 + Math.floor(n / 26)) + String.fromCharCode(65 + n % 26);
+const fmtD = t => { const d = new Date(t); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
+const g1 = v => (Math.round(v * 10) / 10).toString();
+const sausNow = s => { const w = (s.w || []).slice().sort((a, b) => a.t - b.t), l = w[w.length - 1]; return l ? { w: l.w, t: l.t } : { w: s.w0, t: null }; };
+function cureTableHTML(x, editable) {
+  const c = x.cure, e = esc;
+  let h = '<table><tr><th>Label</th><th class="num">Initial g</th><th class="num">Target g (' + e(c.pct) + '%)</th><th class="num">Latest g</th><th class="num">% of initial</th><th>Status</th>' + (editable ? '<th>Weigh now (g)</th>' : '') + '<th>Note</th></tr>';
+  c.saus.forEach((s, i) => {
+    const tg = s.w0 * c.pct / 100, n = sausNow(s), pc = s.w0 ? n.w / s.w0 * 100 : 0, ok = n.w <= tg;
+    h += '<tr class="' + (ok ? 'ok' : '') + '"><td><b>' + e(s.l) + '</b></td><td class="num">' + e(g1(s.w0)) + '</td><td class="num">' + e(g1(tg)) + '</td><td class="num">' + e(g1(n.w)) + (n.t ? ' <span class="muted">' + e(fmtD(n.t)) + '</span>' : '') + '</td><td class="num">' + e(g1(pc)) + '%</td><td>' + (ok ? '✓ at target' : 'to lose ' + e(g1(n.w - tg)) + ' g') + '</td>'
+      + (editable ? '<td><input type="number" step="any" min="0" data-cw="' + i + '"></td><td><input type="text" data-cn="' + i + '" value="' + e(s.note || '') + '"></td>' : '<td>' + e(s.note || '') + '</td>') + '</tr>';
+  });
+  return h + '</table>';
+}
+function cureHistoryHTML(x) {
+  const c = x.cure, ds = Array.from(new Set(c.saus.flatMap(s => (s.w || []).map(w => w.t)))).sort((a, b) => a - b);
+  if (!ds.length) return '';
+  let h = '<table><tr><th>Weigh-in</th>' + c.saus.map(s => '<th class="num">' + esc(s.l) + '</th>').join('') + '</tr><tr><td>' + esc(fmtD(x.start)) + ' (initial)</td>' + c.saus.map(s => '<td class="num">' + esc(g1(s.w0)) + '</td>').join('') + '</tr>';
+  ds.forEach(t => { h += '<tr><td>' + esc(fmtD(t)) + '</td>' + c.saus.map(s => { const w = (s.w || []).find(y => y.t === t); return '<td class="num">' + (w ? esc(g1(w.w)) : '') + '</td>'; }).join('') + '</tr>'; });
+  return h + '</table>';
+}
+function cureLiveHTML(x) {
+  const c = x.cure, turns = c.turns || [];
+  return '<div class="cure" data-mid="' + x.id + '"><b>Curing: ' + esc(fmtDT(x.start)) + '</b> <span class="muted">(' + esc(c.pct) + '% of initial weight is the target; ' + c.saus.filter(s => sausNow(s).w <= s.w0 * c.pct / 100).length + ' of ' + c.saus.length + ' at target)</span>'
+    + cureTableHTML(x, true)
+    + '<div class="row-b"><label>Weigh-in date <input type="date" data-cdate value="' + fmtD(Date.now()) + '" style="width:auto"></label><button class="btn small primary" data-cwsave type="button">Save weigh-in</button>'
+    + '<span class="muted">Turns done: ' + turns.length + (turns.length ? ' (last ' + esc(fmtD(turns[turns.length - 1])) + ')' : '') + '</span><button class="btn small" data-cturn type="button">Log a turn today</button>'
+    + '<button class="btn small danger" data-cclose type="button">Finish curing</button></div>'
+    + (cureHistoryHTML(x) ? '<details><summary>Weigh history</summary>' + cureHistoryHTML(x) + '</details>' : '') + '</div>';
+}
+function curePathOf(x) { return Store.keys('makes/').filter(p => p.endsWith('.json') && !/^makes\/run-/.test(p)).find(p => { const v = Store.get(p); return v && v.id === x.id; }); }
+function cureSave(x) { const p = curePathOf(x); if (!p) return; Store.put(p, x); Store.put(p.replace(/\.json$/, '.html'), makeReportHtml(x)); }
+const cureOf = (r0, el) => { const m = el.closest('[data-mid]'); return m ? madeList(r0.id).find(y => y.id === +m.dataset.mid) : null; };
+function cureFormHTML(r, run) {
+  const cs = run.cure || [], pct = r.cured_pct || 70;
+  let h = '<h3 style="margin:12px 0 4px">Sausages for the curing weights</h3><p class="help">Weigh each sausage, label it A, B, C… and enter the initial weight. The target is ' + esc(pct) + '% of it. You can add weights later from the Make log while they cure.</p>';
+  if (cs.length) { h += '<table class="curef"><tr><th>Label</th><th>Initial weight (g)</th><th>Note</th></tr>' + cs.map((s, i) => '<tr><td><b>' + esc(s.l) + '</b></td><td><input type="number" step="any" min="0" data-cs="' + i + '" data-cf="w0" value="' + esc(s.w0 == null ? '' : s.w0) + '"></td><td><input type="text" data-cs="' + i + '" data-cf="note" value="' + esc(s.note || '') + '"></td></tr>').join('') + '</table>'; }
+  return h + '<p><button class="btn small" data-addsaus="1" type="button">+ Add a sausage</button> <button class="btn small" data-addsaus="5" type="button">+ Add 5</button></p>';
+}
 function makeCardHTML(r, run) {
   const L = madeList(r.id), fld = (l, v) => v && String(v).trim() ? '<p class="nt"><b>' + l + '</b><br>' + esc(v).replace(/\n/g, '<br>') + '</p>' : '';
   let h = '<div class="card noprint" id="mk-card"><h2>Make log</h2>';
   if (!run) h += '<p><button class="btn primary" id="mk-start" type="button">☑ Start a make</button> <span class="muted">Tick off the ingredients and method steps as you go, then save the result and your notes. Each make is kept in Drive, so it works from the PC and the tablet.</span></p>';
+  const curing = L.filter(x => x.cure && x.cure.saus && x.cure.saus.length && !x.cure.closed);
+  if (curing.length) h += '<h3 style="margin:12px 0 2px">Curing now</h3>' + curing.map(cureLiveHTML).join('');
   const les = L.filter(x => String(x.imp || '').trim() || String(x.mist || '').trim());
   if (les.length) h += '<details class="mk-old" open><summary><b>Lessons from earlier makes</b> <span class="muted">(' + les.length + ' with improvements or mistakes noted)</span></summary>' + les.map(x => '<div class="nt"><b>' + esc(fmtDT(x.start)) + '</b>' + fld('Improvements', x.imp) + fld('Mistakes', x.mist) + '</div>').join('') + '</details>';
   if (run) {
@@ -1675,10 +1713,12 @@ function makeCardHTML(r, run) {
     h += '<div class="mk-form"><h3 style="margin:10px 0 4px">Save this make</h3><p class="help">Started ' + esc(fmtDT(run.start)) + '. Tick the ingredients and steps above as you go; fill this in when you are done.</p>'
       + '<div class="form-grid">' + inp('Result (out of 10)', 'score', 'type="number" min="0" max="10" step="0.5"') + inp('Actual weight made (g)', 'weight', 'inputmode="decimal"') + '</div>'
       + ta('Observations', 'obs') + ta('Mistakes', 'mist') + ta('Improvements', 'imp') + ta('Notes', 'notes')
+      + (r.cured ? cureFormHTML(r, run) : '')
       + '<p><button class="btn primary" id="mk-save" type="button">Save make</button> <button class="btn" id="mk-cancel" type="button">Cancel make</button></p></div>';
   }
   if (L.length) h += '<h3 style="margin:12px 0 2px">Earlier makes (' + L.length + ')</h3>' + L.map((x, i) => '<details class="mk-old"><summary><b>' + esc(fmtDT(x.start)) + '</b>' + (x.score !== '' && x.score != null ? ' · ' + esc(x.score) + '/10' : '') + (x.weight ? ' · ' + esc(x.weight) + ' g made' : '') + (x.total ? ' <span class="muted">(batch ≈ ' + Math.round(x.total) + ' g)</span>' : '') + '</summary>'
     + fld('Observations', x.obs) + fld('Mistakes', x.mist) + fld('Improvements', x.imp) + fld('Notes', x.notes)
+    + (x.cure && x.cure.saus && x.cure.saus.length ? '<div class="cure" data-mid="' + x.id + '"><b>Curing weights</b>' + (x.cure.closed ? ' <span class="muted">(finished ' + esc(fmtD(x.cure.closed)) + ')</span>' : '') + cureTableHTML(x, false) + cureHistoryHTML(x) + '</div>' : '')
     + '<p><button class="btn small" data-mrep="' + i + '" type="button">Report</button> <button class="btn small danger" data-mdel="' + i + '" type="button">Delete</button></p></details>').join('');
   else if (!run) h += '<p class="muted">No makes saved yet.</p>';
   return h + '</div>';
@@ -1690,6 +1730,7 @@ function makeReportHtml(h) {
   return '<!doctype html><meta charset="utf-8"><title>' + e(fmtDT(h.start) + ' ' + h.name) + '</title><style>body{font:14px system-ui;margin:24px;color:#222}table{border-collapse:collapse;margin:6px 0}td,th{border:1px solid #bbb;padding:4px 7px;text-align:left}</style>'
     + '<h1>' + e(h.name) + ', ' + e(fmtDT(h.start)) + '</h1><p>Scaled × ' + e(fmtNum(h.f, 3)) + (h.total ? ' · batch ≈ ' + Math.round(h.total) + ' g' : '') + (h.sub ? ' · pork loin + back fat instead of shoulder / belly' : '') + (h.weight ? ' · actual weight made ' + e(h.weight) + ' g' : '') + (h.score !== '' && h.score != null ? ' · result ' + e(h.score) + '/10' : '') + '</p>'
     + '<h3>Ingredients</h3><table><tr><th></th><th>Ingredient</th><th>Amount</th><th>Unit</th></tr>' + ing + '</table>'
+    + (h.cure && h.cure.saus && h.cure.saus.length ? '<h3>Curing weights (target ' + e(h.cure.pct) + '% of initial)</h3>' + cureTableHTML(h, false) + cureHistoryHTML(h) + ((h.cure.turns || []).length ? '<p>Turns: ' + h.cure.turns.map(t => e(fmtD(t))).join(', ') + '</p>' : '') : '')
     + (h.mise ? '<p>Step 0, mise en place: all ingredients ready at ' + fmtHM(h.mise) + '</p>' : '')
     + (st ? '<h3>Method</h3><table><tr><th></th><th>Step</th><th>Done at</th></tr>' + st + '</table>' : '')
     + fl('Observations', h.obs) + fl('Mistakes', h.mist) + fl('Improvements', h.imp) + fl('Notes', h.notes);
@@ -1707,9 +1748,24 @@ function bindMake(r0, r, run) {
   };
   const b1 = $('#mk-start2'), b2 = $('#mk-cancel2'); if (b1) b1.onclick = () => startMake(r0); if (b2) b2.onclick = () => cancelMake(r0);
   const card = $('#mk-card'); if (!card) return;
-  card.onchange = e => { const t = e.target.closest('[data-ff]'), rn = getRun(r0.id); if (!t || !rn) return; rn.fin = rn.fin || {}; rn.fin[t.dataset.ff] = t.value; Store.put(runPath(r0.id), rn); };
+  card.onchange = e => {
+    const cs = e.target.closest('[data-cs]'), rn = getRun(r0.id);
+    if (cs && rn && rn.cure && rn.cure[+cs.dataset.cs]) { rn.cure[+cs.dataset.cs][cs.dataset.cf] = cs.dataset.cf === 'w0' ? cs.value : cs.value; Store.put(runPath(r0.id), rn); return; }
+    const cn = e.target.closest('[data-cn]'); if (cn) { const x = cureOf(r0, cn); if (x && x.cure.saus[+cn.dataset.cn]) { x.cure.saus[+cn.dataset.cn].note = cn.value; cureSave(x); } return; }
+    const t = e.target.closest('[data-ff]'); if (!t || !rn) return; rn.fin = rn.fin || {}; rn.fin[t.dataset.ff] = t.value; Store.put(runPath(r0.id), rn); };
   card.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.addsaus) { const rn = getRun(r0.id); if (!rn) return; rn.cure = rn.cure || []; for (let k = 0; k < +b.dataset.addsaus; k++) rn.cure.push({ l: sausLetter(rn.cure.length), w0: '', note: '' }); Store.put(runPath(r0.id), rn); return renderRecipe(); }
+    if (b.dataset.cwsave != null || b.dataset.cturn != null || b.dataset.cclose != null) {
+      const x = cureOf(r0, b); if (!x) return; const box = b.closest('[data-mid]');
+      if (b.dataset.cwsave != null) {
+        const dv = box.querySelector('[data-cdate]').value, t = dv ? Date.parse(dv + 'T12:00:00') : Date.now(); let n = 0;
+        box.querySelectorAll('[data-cw]').forEach(i => { const v = parseFloat(String(i.value).replace(',', '.')); if (!isNaN(v) && v > 0) { const s = x.cure.saus[+i.dataset.cw]; s.w = (s.w || []).filter(y => y.t !== t); s.w.push({ t, w: v }); s.w.sort((a, c) => a.t - c.t); n++; } });
+        if (!n) { toast('Enter at least one weight', true); return; }
+      } else if (b.dataset.cturn != null) { (x.cure.turns = x.cure.turns || []).push(Date.now()); }
+      else { if (!(await confirmBox('<h3>Finish curing?</h3><p>The weights are kept in the make log, but this make leaves the Curing now list.</p>', 'Finish curing'))) return; x.cure.closed = Date.now(); }
+      cureSave(x); return renderRecipe();
+    }
     if (b.id === 'mk-start') return startMake(r0);
     if (b.id === 'mk-cancel') return cancelMake(r0);
     if (b.id === 'mk-save') {
@@ -1719,6 +1775,7 @@ function bindMake(r0, r, run) {
         id: rn.id, rid: r0.id, name: r0.name, start: rn.start, finished: Date.now(), f, total: Math.round(an.total * 10) / 10, sub: useSub,
         ings: rr.ingredients.map((i, k) => ({ grp: i.grp || '', name: i.name, amount: i.amount == null ? null : Math.round(i.amount * f * 1000) / 1000, unit: i.unit || '', done: !!rn.ing[keys[k]] })),
         steps: methodSteps(rr).map((t, n) => ({ t, done: rn.st[n] || null })), mise: rn.st.mise || null,
+        cure: (rn.cure || []).filter(s => s.w0 !== '' && s.w0 != null && +s.w0 > 0).length ? { pct: r0.cured_pct || 70, closed: null, turns: [], saus: rn.cure.filter(s => s.w0 !== '' && s.w0 != null && +s.w0 > 0).map(s => ({ l: s.l, w0: +s.w0, note: s.note || '', w: [] })) } : null,
         score: fin.score || '', weight: fin.weight || '', obs: fin.obs || '', mist: fin.mist || '', imp: fin.imp || '', notes: fin.notes || ''
       };
       const nm = fmtDT(rec.start).replace(':', '') + ' ' + String(r0.name).replace(/[\\/:*?"<>|]/g, '-').slice(0, 60);
@@ -1807,10 +1864,11 @@ function renderRecipe() {
     ${names.length ? '' : '<p class="help">None of the ingredients has a weight yet, so there is nothing to scale.</p>'}
   </div>
   <div class="printonly muted" id="print-scale"></div>
+  ${run ? '<div class="card" id="step0-card"><h2>Step 0: Mise en place</h2><p style="margin:0">Weigh out every ingredient and have it ready: tick each one in the Ingredients table below. <b id="mise-ts"></b></p></div>' : ''}
   <div class="card"><h2>Ingredients</h2><div id="amounts"></div></div>
   ${collOf(r) === 'sausage' ? '<div class="card" id="checks-card" style="display:none"><h2>Salt &amp; cure check</h2><div id="checks"></div></div>' : '<div class="card" id="saltan-card" style="display:none"><h2>Salt analysis</h2><div id="saltan"></div></div>'}
   <div class="card" id="fatan-card" style="display:none"><h2>Fat analysis</h2><div id="fatan"></div></div>
-  <div class="card" id="method-card"><h2>Method</h2><div class="rich"><ol class="s0" start="0"><li><b>Step 0: Mise en place.</b> Weigh out every ingredient and have it ready${run ? ' <span class="stts" id="mise-ts">' + (run.st && run.st.mise ? '✓ all ready at ' + fmtHM(run.st.mise) : '') + '</span>' : ' (see the ingredients above)'}<div id="mise"></div></li></ol>${steps(r.method, run)}</div></div>
+  <div class="card" id="method-card"><h2>Method</h2><div class="rich">${run ? '' : '<ol class="s0" start="0"><li><b>Step 0: Mise en place.</b> Weigh out every ingredient and have it ready (see the ingredients above).</li></ol>'}${steps(r.method, run)}</div></div>
   ${r.notes.trim() ? `<div class="card"><h2>Notes</h2><div class="rich">${rich(r.notes)}</div></div>` : ''}
   ${makeCardHTML(r0, run)}
   <div class="card noprint"><h2>Source file</h2><div class="filebar">${r.source ? `<code>${esc(linkName(r.source))}</code><button class="btn small" id="a-src">Open file</button><button class="btn small" id="a-srcf">Show in folder</button><button class="btn small" id="a-srcn">Replace…</button>` : `<span class="muted">No source file yet.</span><button class="btn small" id="a-srcn">Attach file…</button>`}<input type="file" id="a-srcpick" hidden></div></div>
@@ -1945,7 +2003,7 @@ function drawAmounts(r) {
   h += '</tbody></table>';
   $('#amounts').innerHTML = h;
   $('#amounts').onchange = e => { const c = e.target.closest('[data-ik]'); if (!c) return; tickIng(r, c.dataset.ik, c.checked); };
-  drawMise(r, f); { const mi = $('#mise'); if (mi) mi.onchange = e => { const c = e.target.closest('[data-ik]'); if (c) tickIng(r, c.dataset.ik, c.checked); }; }
+  drawMise(r);
   $('#amounts').onclick = e => { const u = e.target.closest('.unk'); if (u) { addNormDialog(u.dataset.unk, () => renderRecipe()); return; } if (e.target.closest('.upfi')) showAdditives(r); };
   if (sa) { drawSaltLine(r, f, c); drawChecks(r, c, base); } else drawSaltOther(r, f);
   drawFat(r, f);

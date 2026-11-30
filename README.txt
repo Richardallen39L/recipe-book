@@ -1,5 +1,10 @@
-Recipe Book v3.27.0 (web, Google Drive)
+Recipe Book v3.28.0 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.28.0
+- Step 0 (Mise en place) no longer repeats the ingredients: when a make starts it is a card between Make this recipe and Ingredients, with a count of ingredients ticked in the Ingredients table.
+- The Make in progress bar has a heavy underline and a stronger shadow.
+- Curing weights: on a recipe marked as having a curing period, Save this make has a Sausages section (labels A, B, C..., initial weight, note). Each sausage's target is the recipe's cured % (70 by default) of its initial weight. The saved make then appears under Curing now in the Make log, where you can record dated weigh-ins for every sausage, edit notes, log turns, and Finish curing. The report and the earlier-makes list show the weights and history. No schedule is needed.
 
 New in 3.27.0
 - Start Make and Cancel buttons just above the Make this recipe card.
