@@ -1,5 +1,12 @@
-Recipe Book v3.33.0 (web, Google Drive)
+Recipe Book v3.34.0 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.34.0
+- Photos now open a "Which part of the photo?" box first. The page is straightened automatically (a Straighten slider and Turn left / Turn right buttons fix the rest) and you drag a box round ONE recipe or ONE column. Two-column book pages used to be read straight across both columns and came out as garbage; read one column at a time they come out in the right order.
+- The picture is evened out for shadows and uneven light, and read as one column of text so that table rows (name ... 33 g 5.5 tsp) stay together.
+- Import understands book-style recipes: amounts in two measures on one line (Salt 33 g 5.5 tsp: the grams are used, the spoons kept as a note; use scale kept as a note), the main meats listed above an "Ingredients per 1 kg of meat" heading (they go in the Meat group), a method that starts with no Method heading (Grind, Mix, Cut, Stuff...), and an inline "Notes: ..." line.
+- Words split across lines (con- / tainer) are joined without the hyphen.
+- The reader often drops a decimal point (2.5 g read as 25 g). Amounts it was unsure of are highlighted; check them all against the book.
 
 New in 3.33.0
 - Import from file now reads photos: drop or choose a .jpg, .png, .webp or .bmp picture of a recipe (or press Photo... on a phone to take one). The text is read on your own device with Tesseract, then goes through the same draft screen as any other file. The first use downloads the reader (about 3 MB plus its engine) from the internet; later uses are mostly cached.
