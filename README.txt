@@ -1,5 +1,8 @@
-Recipe Book v3.34.0 (web, Google Drive)
+Recipe Book v3.34.1 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.34.1
+- Import draft screen: a Copy details button copies the text the import worked from, the crop and angle used for a photo, the warnings and the draft as it is now (name, ingredients, method, notes) as plain text, to paste into a chat instead of taking screenshots.
 
 New in 3.34.0
 - Photos now open a "Which part of the photo?" box first. The page is straightened automatically (a Straighten slider and Turn left / Turn right buttons fix the rest) and you drag a box round ONE recipe or ONE column. Two-column book pages used to be read straight across both columns and came out as garbage; read one column at a time they come out in the right order.

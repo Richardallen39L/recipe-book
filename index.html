@@ -276,7 +276,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.34.0';
+const VERSION = '3.34.1';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -933,7 +933,7 @@ function shrinkCanvas(c, maxSide) {
 }
 async function cropDialog(src) {   // shows the photo (straightened) and lets the person drag a box round the recipe; returns that area as a canvas, or null if cancelled
   let turn90 = 0, base = src, small = shrinkCanvas(src, 1600), ang = 0, rc = small, sel = null, k = 1, st = null;
-  const p = modal('<h3>Which part of the photo?</h3><p class="help">Drag a box round the one recipe (or one column) to read: pages with two columns read far better one column at a time. If the lines of text are not level, move the straighten slider. Use the turn buttons if the photo is sideways.</p>' +
+  const p = modal('<h3>Which part of the photo?</h3><p class="help">Drag a box round the one recipe (or one column) to read: pages with two columns read far better one column at a time. Leave a little space beyond the first and last letters, because a box that clips a letter loses the word. If the lines of text are not level, move the straighten slider. Use the turn buttons if the photo is sideways.</p>' +
     '<div style="text-align:center"><canvas id="crop-cv" style="max-width:100%;touch-action:none;cursor:crosshair;border:1px solid var(--line,#ccc)"></canvas></div>' +
     '<div class="row-inline" style="margin-top:8px"><button class="btn small" id="crop-l">↺ Turn left</button> <button class="btn small" id="crop-r">↻ Turn right</button> ' +
     '<label style="display:flex;gap:6px;align-items:center">Straighten <input type="range" id="crop-ang" min="-15" max="15" step="0.25" value="0" style="width:170px"> <span id="crop-angv">0°</span></label> <button class="btn small" id="crop-all">Clear box</button></div>',
@@ -960,10 +960,10 @@ async function cropDialog(src) {   // shows the photo (straightened) and lets th
   slider.oninput = () => { ang = +slider.value; sel = null; refresh(); };
   ang = deskewAngle(small); slider.value = ang; refresh();
   if (!(await p)) return null;
-  const full = rotateBy(base, ang), r = full.width / rc.width;
-  if (!sel) return full;
+  const full = rotateBy(base, ang), r = full.width / rc.width, dbg = 'photo ' + src.width + 'x' + src.height + ', turned ' + turn90 + ' deg, straightened ' + ang + ' deg';
+  if (!sel) { full.dbg = dbg + ', whole picture'; return full; }
   const x = Math.round(sel.x / k * r), y = Math.round(sel.y / k * r), w = Math.min(full.width - x, Math.round(sel.w / k * r)), h = Math.min(full.height - y, Math.round(sel.h / k * r));
-  const o = document.createElement('canvas'); o.width = w; o.height = h; o.getContext('2d').drawImage(full, x, y, w, h, 0, 0, w, h); return o;
+  const o = document.createElement('canvas'); o.width = w; o.height = h; o.getContext('2d').drawImage(full, x, y, w, h, 0, 0, w, h); o.dbg = dbg + ', box at ' + x + ',' + y + ' size ' + w + 'x' + h; return o;
 }
 async function pdfPageCanvases(buf, max) {   // the pages of a scanned PDF as pictures (pdf.js is already loaded by pdfText)
   const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise, out = [];
@@ -1059,7 +1059,7 @@ async function extractFile(file) {
       const whole = await fileToCanvas(file);
       pt.done(); const area = await cropDialog(whole); pt.set('Preparing the picture…'); document.body.appendChild(pt.el);
       if (!area) { const e = new Error('cancelled'); e.silent = true; throw e; }
-      ocr = await ocrCanvases([prepCanvas(area)], m => pt.set(m), 4); text = ocr.text; img = URL.createObjectURL(file);
+      ocr = await ocrCanvases([prepCanvas(area)], m => pt.set(m), 4); text = ocr.text; ocr.dbg = (area.dbg || '') + '; read as one column'; img = URL.createObjectURL(file);
     } finally { pt.done(); }
     if (text.replace(/\s/g, '').length < 25) throw new Error(noText);
   } else throw new Error('Recipe Book can import .txt, .docx and .pdf files and photos (.jpg, .png), not "' + ext + '"');
@@ -3167,7 +3167,7 @@ function impCardHTML() {
     ${im.flagged ? `<p><b>⚠ ${im.flagged} ingredient line${im.flagged === 1 ? '' : 's'}</b> need a look (highlighted below; click the ⚠ or edit the line to clear it).</p>` : '<p>No ingredient lines were flagged, but please check the amounts against the original.</p>'}
     ${im.warnings.map(w => '<p class="help">ⓘ ' + esc(w) + '</p>').join('')}
     ${im.dupe ? '<p style="color:var(--bad)"><b>A recipe called “' + esc(im.dupe) + '” already exists.</b> Change the name before saving.</p>' : ''}
-    <div class="row-inline"><button class="btn small" id="imp-orig">Show the original text</button>
+    <div class="row-inline"><button class="btn small" id="imp-orig">Show the original text</button> <button class="btn small" id="imp-copy" title="Copies the text the import worked from and the draft as it is now, to paste into a chat">Copy details</button>
       ${im.token ? `<label class="row-inline" style="font-size:calc(13px*var(--ts,1))"><input type="checkbox" id="imp-keep" ${im.keep ? 'checked' : ''} style="width:auto"> Keep a copy of the file in Drive (Recipe Book Data/files) and link it</label>` : ''}
       <button class="btn small" id="imp-again">Import a different file</button></div>
     ${im.dropped.length ? `<details style="margin-top:8px"><summary class="help" style="cursor:pointer">Left out: ${im.dropped.length} line${im.dropped.length === 1 ? '' : 's'} (adverts, hashtags, page furniture)</summary><ul class="help">${im.dropped.map(d => '<li>' + esc(d.t) + ' <i>— ' + esc(d.why) + '</i></li>').join('')}</ul></details>` : ''}</div>`;
@@ -3185,11 +3185,32 @@ function bindImport() {
     drop.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) importFile(f); });
   }
   if ($('#imp-orig')) $('#imp-orig').onclick = toggleOrig;
+    if ($('#imp-copy')) $('#imp-copy').onclick = copyImportReport;
   if ($('#imp-keep')) $('#imp-keep').onchange = e => { V.imp.keep = e.target.checked; };
   if ($('#imp-again')) $('#imp-again').onclick = async () => {
     if (dirty && !(await confirmBox('<h3>Throw away this draft?</h3><p>Your edits to it will be lost.</p>', 'Discard', true))) return;
     newRecipe();
   };
+}
+async function copyImportReport() {   // everything about this import as plain text, to paste into a chat instead of taking screenshots
+  const im = V.imp, d = V.draft; if (!im || !d) return;
+  const L = ['RECIPE BOOK IMPORT REPORT (version ' + VERSION + ')', 'File: ' + im.name + ' | ' + (im.mode === 'smart' ? 'smart' : 'standard') + ' import'];
+  if (im.ocrInfo) {
+    L.push('Text recognition: ' + Math.round(im.ocrInfo.conf) + '% sure overall; ' + (im.ocrInfo.dbg || ''));
+    if (im.ocrInfo.unsure.length) L.push('Lines with uncertain numbers: ' + JSON.stringify(im.ocrInfo.unsure));
+  }
+  L.push('Guesses: ' + im.guesses.join(' | '));
+  im.warnings.forEach(w => L.push('Warning: ' + w));
+  L.push('', '--- TEXT THE IMPORT WORKED FROM (one line per line) ---', im.text, '', '--- DRAFT AS IT IS NOW ---',
+    'Name: ' + d.name, 'Tab: ' + d.collection + ' | Category: ' + (d.category || '') + ' | Salt class: ' + d.salt_class + ' (basis ' + d.salt_basis + ')',
+    'Ingredients (group | amount unit | name | type | note | flag):');
+  (d.ingredients || []).forEach(i => L.push(' ' + [i.grp || '-', (i.amount == null || i.amount === '' ? '' : i.amount) + ' ' + (i.unit || ''), i.name, i.kind || '', i.note || '', i._flag || ''].join(' | ')));
+  L.push('', 'Method:', d.method || '(empty)', '', 'Notes:', d.notes || '(empty)');
+  if (im.dropped.length) L.push('', 'Left out: ' + JSON.stringify(im.dropped));
+  const t = L.join('\n');
+  try { await navigator.clipboard.writeText(t); }
+  catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+  toast('Copied. Paste it into the chat.');
 }
 function toggleOrig() {
   let p = $('#origpane'); if (p) { p.remove(); return; }
@@ -3246,7 +3267,7 @@ async function importText(text, meta) {
   const nm = (fin.draft.name || '').toLowerCase();
   const dupe = nm && [].concat(S.recipes, S.trash || []).some(r => String(r.name || '').toLowerCase() === nm) ? fin.draft.name : '';
   V.page = 'new'; V.draft = fin.draft; dirty = true;
-  V.imp = { name: meta.name, token: meta.token || '', img: meta.img || '', text, mode, guesses: fin.guesses, flagged: fin.flagged, dropped: parsed.dropped || [], warnings: parsed.warnings || [], keep: !!meta.token, dupe };
+  V.imp = { name: meta.name, token: meta.token || '', img: meta.img || '', text, mode, guesses: fin.guesses, flagged: fin.flagged, dropped: parsed.dropped || [], warnings: parsed.warnings || [], keep: !!meta.token, dupe, ocrInfo: meta.ocr ? { conf: meta.ocr.conf, unsure: meta.ocr.unsure || [], dbg: meta.ocr.dbg || '' } : null };
   if (!fin.draft.ingredients.length) toast('No ingredients were found in that text. Check the original text, or fill them in by hand.', true);
   render();
 }
