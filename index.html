@@ -276,7 +276,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.34.1';
+const VERSION = '3.34.2';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -986,9 +986,11 @@ function ocrPageText(data, unsure) {   // lines and paragraphs from Tesseract's 
   (data.blocks || []).forEach(b => (b.paragraphs || []).forEach(p => {
     (p.lines || []).forEach(l => {
       const ws = (l.words || []).slice();
-      while (ws.length && ws[ws.length - 1].confidence < 60 && ws[ws.length - 1].text.length <= 3) ws.pop();
-      while (ws.length && ws[0].confidence < 40 && ws[0].text.length <= 2) ws.shift();
+      const mark = w => /^[^A-Za-z0-9%\u00BC-\u00BE]+$/.test(w.text);   // a lone . ; | -
+      while (ws.length && (mark(ws[ws.length - 1]) || (ws[ws.length - 1].confidence < 75 && ws[ws.length - 1].text.length <= 3))) ws.pop();
+      while (ws.length && (mark(ws[0]) || (ws[0].confidence < 40 && ws[0].text.length <= 2))) ws.shift();
       if (!ws.length) return;
+      if (ws.length > 1 && ws.every(w => w.text.length <= 2) && ws.reduce((a, w) => a + w.confidence, 0) / ws.length < 80) return;   // specks such as "A A"
       if (ws.reduce((a, w) => a + w.confidence, 0) / ws.length < 35) return;
       const t = ocrClean(ws.map(w => w.text).join(' ')); if (!t) return;
       if (ws.some(w => /\d/.test(w.text) && w.confidence < 88)) unsure.push(t);
@@ -1027,7 +1029,7 @@ function flagUnsure(parsed, lines) {   // highlight the ingredient lines whose n
   let n = 0;
   (lines || []).forEach(L => IMP.parseIngredientLine(L).forEach(x => {
     if (!x.hasAmount) return;
-    const hit = parsed.ingredients.find(i => i.name === x.name && i.amount === x.amount && !/photo reader/.test(i._flag || ''));
+    const hit = parsed.ingredients.find(i => (i.name === x.name || i.name.startsWith(x.name + ' ')) && i.amount === x.amount && !/photo reader/.test(i._flag || ''));
     if (hit) { hit._flag = (hit._flag ? hit._flag + '; ' : '') + 'the photo reader was unsure of the amount: check it against the picture'; n++; }
   }));
   return n;
@@ -2943,6 +2945,12 @@ const IMP = (() => {
       if (!isHead && !ingLike && l0.length >= 3) {
         title = l0.replace(/\s*[–—|:-]\s*(?:what|how|why|everything|the (?:best|easiest|ultimate)|my|a (?:simple|easy))\b.*$/i, '').replace(/\s+recipe$/i, '').trim();
         out.splice(f0, 1);
+        const caps = x => /[A-Z]/.test(x) && !/[a-z]/.test(x);
+        if (caps(title) && out[f0] && out[f0] !== '' && caps(out[f0]) && !/\d/.test(out[f0]) && out[f0].length < 60) { title += ' ' + out[f0]; out.splice(f0, 1); }   // PASTA WITH ASPARAGUS / AND PARMA HAM
+        if (caps(title)) {
+          const small = /^(?:a|an|and|as|at|but|by|for|in|of|on|or the|the|to|with)$/;
+          title = title.toLowerCase().split(/\s+/).map((w, i) => (i && small.test(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+        }
       }
     }
 
@@ -2978,6 +2986,10 @@ const IMP = (() => {
         if (mode === 'ing') {
           if (isGroupHead(t)) { group = groupName(t); continue; }
           if (sentenceLike(t)) { mode = 'afterIng'; i--; continue; }
+          {   // "190g jar Green Giant" / "White Asparagus": a brand name that wraps onto the next line
+            const li = R.ing[R.ing.length - 1];
+            if (li && li.amount != null && !li.note && /\s[A-Z][a-z]+\s+[A-Z][a-z]+$/.test(li.name) && /^[A-Z][a-z]+(?:\s+[A-Z]?[a-z]+){0,2}$/.test(t) && !parseIngredientLine(t).some(x => x.hasAmount)) { li.name = li.name + ' ' + t; continue; }
+          }
           const items = parseIngredientLine(t);
           if (items.some(x => x.hasAmount) || looksLikeName(t)) { items.forEach(x => R.ing.push(Object.assign(x, { grp: group }))); continue; }
           if (t.length < 100 && !/[.!?]$/.test(t) && (() => {   // more ingredients still to come before the method?
@@ -3009,7 +3021,14 @@ const IMP = (() => {
       const isIng = t => !!t && t.length < 100 && !/[.!?]$/.test(t) && (AMT.test(t) || (parseOne(t).hasAmount && t.split(/\s+/).length <= 12));
       const nb = []; out.forEach((t, i) => { if (t !== '') nb.push(i); });
       const heads = [];
-      nb.forEach((ix, k) => { const t = out[ix], nx = nb[k + 1]; if (!isIng(t) && !alt.test(t) && t.length <= 90 && !/[.!?]$/.test(t) && nx !== undefined && isIng(out[nx])) heads.push(ix); });
+      nb.forEach((ix, k) => {
+        const t = out[ix], nx = nb[k + 1];
+        if (!isIng(t) && !alt.test(t) && t.length <= 90 && !/[.!?]$/.test(t) && nx !== undefined && isIng(out[nx])) {
+          let run = 0; for (let q = k + 1; q < nb.length && isIng(out[nb[q]]); q++) run++;
+          // a real group heading has a run of ingredient lines (or a colon) and is not "Serves 2" or a single odd line before one amount
+          if (!/^(?:serves|makes|yields?|servings?|feeds|for)\b/i.test(t) && (run >= 2 || /:\s*$/.test(t))) heads.push(ix);
+        }
+      });
       if (heads.length < 2) return null;
       const ingr = [], stepsM = [], blocks = [];
       heads.forEach((hi, k) => {
@@ -3055,6 +3074,11 @@ const IMP = (() => {
 
     // steps and trailing non-step paragraphs
     let steps = multi ? multi.steps : buildSteps(methodL);
+    if (!multi && steps.length === 1 && steps[0].length > 250) {   // one long paragraph of method: one step per sentence
+      const parts = steps[0].split(/(?<=[a-z)”"'][.!?])\s+(?=[A-Z\u201C"])/).filter(Boolean), merged = [];
+      parts.forEach(x => { if (merged.length && (merged[merged.length - 1].length < 25 || /\b(?:tsp|tbsp|approx|min|oz|lb|e\.g|i\.e|no)\.$/i.test(merged[merged.length - 1]))) merged[merged.length - 1] += ' ' + x; else merged.push(x); });
+      if (merged.length > 1) steps = merged;
+    }
     const trailing = [];
     while (!multi && steps.length > 2) {
       const last = steps[steps.length - 1], first = (last.match(/^[A-Za-z’']+/) || [''])[0];

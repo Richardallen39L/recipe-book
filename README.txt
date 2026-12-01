@@ -1,5 +1,11 @@
-Recipe Book v3.34.1 (web, Google Drive)
+Recipe Book v3.34.2 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.34.2
+- Import of recipes with no Ingredients or Method headings (a magazine or card photo): the ingredient lines are found by their amounts, lines with no amount between them (freshly ground black pepper, Parmesan cheese to serve) stay in the ingredients, and a brand name that wraps onto a second line (190g jar Green Giant / White Asparagus) is kept as one ingredient. "Serves 2" is no longer mistaken for a group heading, which had turned the recipe into a several-part recipe and lost the method.
+- A title in capitals over two lines (PASTA WITH ASPARAGUS / AND PARMA HAM) becomes one name in title case.
+- A method that is one long paragraph is split into one step per sentence.
+- Photos: stray marks and specks picked up from pictures beside the text (an illustration next to the recipe) are trimmed from the ends of lines.
 
 New in 3.34.1
 - Import draft screen: a Copy details button copies the text the import worked from, the crop and angle used for a photo, the warnings and the draft as it is now (name, ingredients, method, notes) as plain text, to paste into a chat instead of taking screenshots.
