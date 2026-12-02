@@ -276,7 +276,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.34.2';
+const VERSION = '3.35.0';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -888,19 +888,20 @@ function rotCanvas(c, deg) {
   const r = document.createElement('canvas'), q = deg % 180 !== 0; r.width = q ? c.height : c.width; r.height = q ? c.width : c.height;
   const g = r.getContext('2d'); g.translate(r.width / 2, r.height / 2); g.rotate(deg * Math.PI / 180); g.drawImage(c, -c.width / 2, -c.height / 2); return r;
 }
-function deskewAngle(c) {   // the tilt (degrees, canvas direction) that makes the text rows sharpest; 0 when the page is already level
+function deskewAngle(c, range) {   // the tilt (degrees, canvas direction) that makes the text rows sharpest; 0 when the page is already level
   const k = Math.min(1, 700 / Math.max(c.width, c.height)), w = Math.max(1, Math.round(c.width * k)), h = Math.max(1, Math.round(c.height * k));
   const sm = document.createElement('canvas'); sm.width = w; sm.height = h;
   const sg = sm.getContext('2d', { willReadFrequently: true }); sg.fillStyle = '#fff'; sg.fillRect(0, 0, w, h); sg.drawImage(c, 0, 0, w, h);
   const d0 = sg.getImageData(0, 0, w, h).data, lum = new Float32Array(w * h), ii = new Float64Array((w + 1) * (h + 1));
   for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { const v = (d0[(y * w + x) * 4] * 299 + d0[(y * w + x) * 4 + 1] * 587 + d0[(y * w + x) * 4 + 2] * 114) / 1000; lum[y * w + x] = v; row += v; ii[(y + 1) * (w + 1) + x + 1] = ii[y * (w + 1) + x + 1] + row; } }
   // text = pixels clearly darker than their surroundings (so shadows, the page edge and the table do not matter)
-  const ink = new Uint8Array(w * h), R = 9;
+  const ink = new Uint8Array(w * h), R = 9; let nInk = 0; range = range || 10;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1);
     const m = (ii[y1 * (w + 1) + x1] - ii[y0 * (w + 1) + x1] - ii[y1 * (w + 1) + x0] + ii[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
-    if (lum[y * w + x] < m * 0.78 && m > 60) ink[y * w + x] = 1;
+    if (lum[y * w + x] < m * 0.78 && m > 60) { ink[y * w + x] = 1; nInk++; }
   }
+  if (nInk < w * h * 0.004) return 0;   // hardly any text (a picture or a blank area)
   const rin = document.createElement('canvas'); rin.width = w; rin.height = h; const rg = rin.getContext('2d', { willReadFrequently: true });
   const id = rg.createImageData(w, h); for (let i = 0; i < w * h; i++) { const v = ink[i] ? 0 : 255; id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = v; id.data[i * 4 + 3] = 255; } rg.putImageData(id, 0, 0);
   const r = document.createElement('canvas'); r.width = w; r.height = h; const g = r.getContext('2d', { willReadFrequently: true });
@@ -915,7 +916,7 @@ function deskewAngle(c) {   // the tilt (degrees, canvas direction) that makes t
     return s;
   };
   let best = 0, bs = score(0);
-  for (let a = -10; a <= 10; a += 1) { if (!a) continue; const s = score(a); if (s > bs) { bs = s; best = a; } }
+  for (let a = -range; a <= range; a += 1) { if (!a) continue; const s = score(a); if (s > bs) { bs = s; best = a; } }
   const c0 = best; for (let a = c0 - 0.75; a <= c0 + 0.75; a += 0.25) { const s = score(a); if (s > bs) { bs = s; best = a; } }
   return Math.abs(best) < 0.4 ? 0 : best;
 }
@@ -931,39 +932,47 @@ function shrinkCanvas(c, maxSide) {
   const o = document.createElement('canvas'); o.width = Math.round(c.width * k); o.height = Math.round(c.height * k);
   const g = o.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, o.width, o.height); return o;
 }
-async function cropDialog(src) {   // shows the photo (straightened) and lets the person drag a box round the recipe; returns that area as a canvas, or null if cancelled
-  let turn90 = 0, base = src, small = shrinkCanvas(src, 1600), ang = 0, rc = small, sel = null, k = 1, st = null;
-  const p = modal('<h3>Which part of the photo?</h3><p class="help">Drag a box round the one recipe (or one column) to read: pages with two columns read far better one column at a time. Leave a little space beyond the first and last letters, because a box that clips a letter loses the word. If the lines of text are not level, move the straighten slider. Use the turn buttons if the photo is sideways.</p>' +
+async function cropDialog(src) {   // shows the photo (straightened) and lets the person drag a box round each part to read, in order; returns the areas as canvases (the whole picture if no box was drawn), or null if cancelled
+  let turn90 = 0, base = src, small = shrinkCanvas(src, 1600), ang = 0, rc = small, boxes = [], cur = null, k = 1, st = null;
+  const p = modal('<h3>Which parts of the photo?</h3><p class="help">Drag a box round each block to read, one after another: for example the ingredients, then the method. Leave out the introduction and the pictures. Leave a little space beyond the first and last letters, because a box that clips a letter loses the word. Boxes are read in the order you draw them. If the lines of text are not level, move the straighten slider (it clears the boxes). Use the turn buttons if the photo is sideways.</p>' +
     '<div style="text-align:center"><canvas id="crop-cv" style="max-width:100%;touch-action:none;cursor:crosshair;border:1px solid var(--line,#ccc)"></canvas></div>' +
     '<div class="row-inline" style="margin-top:8px"><button class="btn small" id="crop-l">↺ Turn left</button> <button class="btn small" id="crop-r">↻ Turn right</button> ' +
-    '<label style="display:flex;gap:6px;align-items:center">Straighten <input type="range" id="crop-ang" min="-15" max="15" step="0.25" value="0" style="width:170px"> <span id="crop-angv">0°</span></label> <button class="btn small" id="crop-all">Clear box</button></div>',
-    [{ label: 'Cancel', value: false }, { label: 'Read this area', value: true, cls: 'primary' }]);
+    '<label style="display:flex;gap:6px;align-items:center">Straighten <input type="range" id="crop-ang" min="-15" max="15" step="0.25" value="0" style="width:170px"> <span id="crop-angv">0°</span></label> <button class="btn small" id="crop-undo">Undo last box</button> <button class="btn small" id="crop-all">Clear boxes</button></div>',
+    [{ label: 'Cancel', value: false }, { label: 'Read these areas', value: true, cls: 'primary' }]);
   const cv = $('#crop-cv'), slider = $('#crop-ang'); cv.closest('.modal').style.maxWidth = 'min(960px, 96vw)';
   const draw = () => {
     k = Math.min(1, Math.min(window.innerWidth * 0.84, 900) / rc.width, window.innerHeight * 0.55 / rc.height);
     cv.width = Math.round(rc.width * k); cv.height = Math.round(rc.height * k);
     const g = cv.getContext('2d'); g.drawImage(rc, 0, 0, cv.width, cv.height);
-    if (sel) {
-      g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(0, 0, cv.width, sel.y); g.fillRect(0, sel.y + sel.h, cv.width, cv.height - sel.y - sel.h);
-      g.fillRect(0, sel.y, sel.x, sel.h); g.fillRect(sel.x + sel.w, sel.y, cv.width - sel.x - sel.w, sel.h);
-      g.setLineDash([6, 4]); g.lineWidth = 2; g.strokeStyle = '#fff'; g.strokeRect(sel.x, sel.y, sel.w, sel.h);
-      g.strokeStyle = '#c00'; g.lineDashOffset = 5; g.strokeRect(sel.x, sel.y, sel.w, sel.h);
+    const all = cur ? boxes.concat([cur]) : boxes;
+    if (all.length) {
+      g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(0, 0, cv.width, cv.height);
+      all.forEach(b => { if (b.w > 0 && b.h > 0) g.drawImage(rc, b.x / k, b.y / k, b.w / k, b.h / k, b.x, b.y, b.w, b.h); });
+      g.lineWidth = 2;
+      all.forEach((b, i) => {
+        g.setLineDash([6, 4]); g.strokeStyle = '#fff'; g.lineDashOffset = 0; g.strokeRect(b.x, b.y, b.w, b.h);
+        g.strokeStyle = '#c00'; g.lineDashOffset = 5; g.strokeRect(b.x, b.y, b.w, b.h);
+        g.setLineDash([]); g.fillStyle = '#c00'; g.font = 'bold 18px sans-serif'; g.fillText(String(i + 1), b.x + 6, b.y + 20);
+      });
     }
   };
   const refresh = () => { rc = rotateBy(small, ang); $('#crop-angv').textContent = ang + '°'; draw(); };
   const pos = e => { const b = cv.getBoundingClientRect(); return { x: Math.max(0, Math.min(cv.width, (e.clientX - b.left) * cv.width / b.width)), y: Math.max(0, Math.min(cv.height, (e.clientY - b.top) * cv.height / b.height)) }; };
-  cv.onpointerdown = e => { st = pos(e); sel = null; cv.setPointerCapture(e.pointerId); };
-  cv.onpointermove = e => { if (!st) return; const q = pos(e); sel = { x: Math.min(st.x, q.x), y: Math.min(st.y, q.y), w: Math.abs(q.x - st.x), h: Math.abs(q.y - st.y) }; draw(); };
-  cv.onpointerup = () => { st = null; if (sel && (sel.w < 30 || sel.h < 30)) { sel = null; draw(); } };
-  const turn = d => { turn90 = (turn90 + d + 360) % 360; base = turn90 ? rotCanvas(src, turn90) : src; small = shrinkCanvas(base, 1600); ang = deskewAngle(small); slider.value = ang; sel = null; refresh(); };
-  $('#crop-l').onclick = () => turn(-90); $('#crop-r').onclick = () => turn(90); $('#crop-all').onclick = () => { sel = null; draw(); };
-  slider.oninput = () => { ang = +slider.value; sel = null; refresh(); };
+  cv.onpointerdown = e => { st = pos(e); cur = null; cv.setPointerCapture(e.pointerId); };
+  cv.onpointermove = e => { if (!st) return; const q = pos(e); cur = { x: Math.min(st.x, q.x), y: Math.min(st.y, q.y), w: Math.abs(q.x - st.x), h: Math.abs(q.y - st.y) }; draw(); };
+  cv.onpointerup = () => { st = null; if (cur && cur.w >= 30 && cur.h >= 30) boxes.push(cur); cur = null; draw(); };
+  const turn = d => { turn90 = (turn90 + d + 360) % 360; base = turn90 ? rotCanvas(src, turn90) : src; small = shrinkCanvas(base, 1600); ang = deskewAngle(small); slider.value = ang; boxes = []; cur = null; refresh(); };
+  $('#crop-l').onclick = () => turn(-90); $('#crop-r').onclick = () => turn(90);
+  $('#crop-undo').onclick = () => { boxes.pop(); draw(); }; $('#crop-all').onclick = () => { boxes = []; draw(); };
+  slider.oninput = () => { ang = +slider.value; boxes = []; cur = null; refresh(); };
   ang = deskewAngle(small); slider.value = ang; refresh();
   if (!(await p)) return null;
   const full = rotateBy(base, ang), r = full.width / rc.width, dbg = 'photo ' + src.width + 'x' + src.height + ', turned ' + turn90 + ' deg, straightened ' + ang + ' deg';
-  if (!sel) { full.dbg = dbg + ', whole picture'; return full; }
-  const x = Math.round(sel.x / k * r), y = Math.round(sel.y / k * r), w = Math.min(full.width - x, Math.round(sel.w / k * r)), h = Math.min(full.height - y, Math.round(sel.h / k * r));
-  const o = document.createElement('canvas'); o.width = w; o.height = h; o.getContext('2d').drawImage(full, x, y, w, h, 0, 0, w, h); o.dbg = dbg + ', box at ' + x + ',' + y + ' size ' + w + 'x' + h; return o;
+  if (!boxes.length) { full.dbg = dbg + ', whole picture'; return [full]; }
+  return boxes.map(sel => {
+    const x = Math.round(sel.x / k * r), y = Math.round(sel.y / k * r), w = Math.min(full.width - x, Math.round(sel.w / k * r)), h = Math.min(full.height - y, Math.round(sel.h / k * r));
+    const o = document.createElement('canvas'); o.width = w; o.height = h; o.getContext('2d').drawImage(full, x, y, w, h, 0, 0, w, h); o.dbg = 'box at ' + x + ',' + y + ' size ' + w + 'x' + h; return o;
+  }).map((o, i, arr) => { if (!i) o.dbg = dbg + ', ' + arr.length + ' box' + (arr.length === 1 ? '' : 'es') + ': ' + o.dbg; return o; });
 }
 async function pdfPageCanvases(buf, max) {   // the pages of a scanned PDF as pictures (pdf.js is already loaded by pdfText)
   const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise, out = [];
@@ -977,21 +986,26 @@ async function pdfPageCanvases(buf, max) {   // the pages of a scanned PDF as pi
 function ocrClean(t) {   // typical recognition slips in recipes
   return String(t).replace(/\u00AD/g, '').replace(/\uFB01/g, 'fi').replace(/\uFB02/g, 'fl')
     .replace(/(\d)\s*[_~]\s*(\d)/g, '$1\u2013$2')
+    .replace(/^1%\s+(?=(?:tea|table)spoons?|tsp|tbsp|cups?)/i, '\u00BD ')
     .replace(/^[eo\u00BB\u00AB\u00A9\u00AE\u2022\u00B7*\u00B0]\s+(?=[\d\u00BC\u00BD\u00BE\u2153\u2154])/, '')
     .replace(/^[lI|]\s+(?=(?:tsp|tbsp|tbs|cups?|g|kg|ml|oz|lb|cloves?|pinch|small|large|medium|bunch|tin|can)\b)/, '1 ')
     .replace(/\s+/g, ' ').trim();
 }
-function ocrPageText(data, unsure) {   // lines and paragraphs from Tesseract's result; drops margin specks and notes uncertain numbers
-  const out = [];
+function ocrPageText(data, unsure) {   // lines and paragraphs from Tesseract's result: specks are trimmed, unclear lines become one marker, uncertain numbers are noted
+  const out = [], UN = IMP.UNCLEAR;
   (data.blocks || []).forEach(b => (b.paragraphs || []).forEach(p => {
     (p.lines || []).forEach(l => {
-      const ws = (l.words || []).slice();
+      let ws = (l.words || []).slice();
       const mark = w => /^[^A-Za-z0-9%\u00BC-\u00BE]+$/.test(w.text);   // a lone . ; | -
       while (ws.length && (mark(ws[ws.length - 1]) || (ws[ws.length - 1].confidence < 75 && ws[ws.length - 1].text.length <= 3))) ws.pop();
       while (ws.length && (mark(ws[0]) || (ws[0].confidence < 40 && ws[0].text.length <= 2))) ws.shift();
+      ws = ws.filter(w => !(w.confidence < 35 && w.text.length <= 4 && !/^\d+$/.test(w.text)));   // specks inside a line
       if (!ws.length) return;
-      if (ws.length > 1 && ws.every(w => w.text.length <= 2) && ws.reduce((a, w) => a + w.confidence, 0) / ws.length < 80) return;   // specks such as "A A"
-      if (ws.reduce((a, w) => a + w.confidence, 0) / ws.length < 35) return;
+      const chars = ws.reduce((a, w) => a + w.text.length, 0), mean = ws.reduce((a, w) => a + w.confidence, 0) / ws.length, low = ws.filter(w => w.confidence < 50).length / ws.length;
+      if (chars < 4) return;
+      if (ws.length > 1 && ws.every(w => w.text.length <= 2) && mean < 80) return;   // specks such as "A A"
+      const alpha = ws.filter(w => /^[A-Za-z]{3,}/.test(w.text)), odd = alpha.filter(w => !w.in_dictionary && w.confidence < 80).length;   // words the reader neither knows nor is sure of
+      if (mean < 55 || (ws.length >= 3 && low >= 0.34) || (alpha.length >= 3 && odd / alpha.length >= 0.4)) { if (out[out.length - 1] !== UN) out.push(UN); return; }   // too unclear to trust: say so instead of passing on nonsense
       const t = ocrClean(ws.map(w => w.text).join(' ')); if (!t) return;
       if (ws.some(w => /\d/.test(w.text) && w.confidence < 88)) unsure.push(t);
       out.push(t);
@@ -1000,13 +1014,13 @@ function ocrPageText(data, unsure) {   // lines and paragraphs from Tesseract's 
   }));
   return out.join('\n');
 }
-async function ocrCanvases(canvases, say, psm) {   // psm 4 = one column of text (keeps table rows together); left out = automatic layout
+async function ocrCanvases(canvases, say, psm, label) {   // psm 4 = one column of text (keeps table rows together); left out = automatic layout
   if (!window.Tesseract) { say('Loading the text reader (first time only)…'); await loadScript(LIBS.tess); }
   let page = 0;
   const worker = await Tesseract.createWorker('eng', 1, {
     langPath: LIBS.tessLang, gzip: true,
     logger: m => {
-      if (m.status === 'recognizing text') say('Reading ' + (canvases.length > 1 ? 'page ' + (page + 1) + ' of ' + canvases.length : 'the picture') + ': ' + Math.round(m.progress * 100) + '%');
+      if (m.status === 'recognizing text') say('Reading ' + (canvases.length > 1 ? (label || 'page') + ' ' + (page + 1) + ' of ' + canvases.length : 'the picture') + ': ' + Math.round(m.progress * 100) + '%');
       else if (/load|initiali/.test(m.status)) say('Loading the text reader (first time only)…');
     }
   });
@@ -1059,9 +1073,10 @@ async function extractFile(file) {
     const pt = progressToast('Preparing the picture…');
     try {
       const whole = await fileToCanvas(file);
-      pt.done(); const area = await cropDialog(whole); pt.set('Preparing the picture…'); document.body.appendChild(pt.el);
-      if (!area) { const e = new Error('cancelled'); e.silent = true; throw e; }
-      ocr = await ocrCanvases([prepCanvas(area)], m => pt.set(m), 4); text = ocr.text; ocr.dbg = (area.dbg || '') + '; read as one column'; img = URL.createObjectURL(file);
+      pt.done(); const areas = await cropDialog(whole); pt.set('Preparing the picture…'); document.body.appendChild(pt.el);
+      if (!areas) { const e = new Error('cancelled'); e.silent = true; throw e; }
+      const cvs = areas.map(a => prepCanvas(rotateBy(a, deskewAngle(a, 6))));   // each box is also straightened on its own: the lines of a block rarely slope like the rest of the page
+      ocr = await ocrCanvases(cvs, m => pt.set(m), 4, 'area'); text = ocr.text; ocr.dbg = areas.map(a => a.dbg).filter(Boolean).join(' | ') + '; each box read as one column'; img = URL.createObjectURL(file);
     } finally { pt.done(); }
     if (text.replace(/\s/g, '').length < 25) throw new Error(noText);
   } else throw new Error('Recipe Book can import .txt, .docx and .pdf files and photos (.jpg, .png), not "' + ext + '"');
@@ -2734,6 +2749,7 @@ const IMP = (() => {
     let g = t.replace(/:$/, '').replace(/\s+per\s+\d.*$/i, '').replace(/^for (?:the )?/i, '').replace(/^(?:ingredients? )+/i, '').trim();
     return cap(g);
   };
+  const UNCLEAR = '[unclear in the photo]';   // put in by the photo reader where a line was too unclear to read
   const sentenceLike = t => {   // a line with a sentence break in the middle is method text, not an ingredient
     const m = t.match(/([A-Za-z]+)[)"'\u201D]*[.!?]["')\u201D]*\s+[A-Z]/);
     return !!m && !/^(?:tsp|tbsp|tbs|oz|lb|lbs|approx|min|dsp)$/i.test(m[1]);
@@ -2939,7 +2955,7 @@ const IMP = (() => {
     const f0 = out.findIndex(l => l !== '');
     if (f0 >= 0) {
       const l0 = out[f0];
-      const isHead = RX.ingHead.test(l0) || RX.methodHead.test(l0) || RX.notesHead.test(l0) || RX.tableHead.test(l0);
+      const isHead = RX.ingHead.test(l0) || RX.methodHead.test(l0) || RX.notesHead.test(l0) || RX.tableHead.test(l0) || /^(?:serves|makes|yields?|servings?|feeds|prep(?:aration)?|cook(?:ing)?)\b/i.test(l0);
       const po = parseOne(l0);
       const ingLike = po.hasAmount && (po.unit !== '' || l0.length >= 40 || /^\d+\s+(?:x|\u00D7)\s/i.test(l0));
       if (!isHead && !ingLike && l0.length >= 3) {
@@ -2973,10 +2989,16 @@ const IMP = (() => {
     // sections
     const sections = lines => {
       let mode = 'pre', group = '', sawMethodHead = false;
-      const R = { ing: [], intro: [], methodL: [], after: [], sawMethodHead: false };
+      const R = { ing: [], intro: [], methodL: [], after: [], sawMethodHead: false, unclear: 0 };
       for (let i = 0; i < lines.length; i++) {
         const t = lines[i];
         if (t === '') { if (mode === 'method') R.methodL.push(''); else if (mode === 'pre') R.intro.push(''); else if (mode === 'afterIng' || mode === 'notes') R.after.push(''); continue; }
+        if (t === UNCLEAR) {   // an unreadable stretch: kept where it matters (ingredients, method), left out of the introduction and notes
+          if (mode === 'method') R.methodL.push(t);
+          else if (mode === 'ing') parseIngredientLine(t).forEach(x => R.ing.push(Object.assign(x, { grp: group, _flag: 'unreadable line: check the photo' })));
+          else R.unclear++;
+          continue;
+        }
         if (RX.methodHead.test(t) && t.length < 90 && !RX.ingHead.test(t)) { mode = 'method'; R.sawMethodHead = true; continue; }
         if (RX.tableHead.test(t)) continue;
         if (RX.ingHead.test(t) && !/^ingredients?\s+(?:are|is)\b/i.test(t)) { mode = 'ing'; group = ''; continue; }
@@ -2989,6 +3011,14 @@ const IMP = (() => {
           {   // "190g jar Green Giant" / "White Asparagus": a brand name that wraps onto the next line
             const li = R.ing[R.ing.length - 1];
             if (li && li.amount != null && !li.note && /\s[A-Z][a-z]+\s+[A-Z][a-z]+$/.test(li.name) && /^[A-Z][a-z]+(?:\s+[A-Z]?[a-z]+){0,2}$/.test(t) && !parseIngredientLine(t).some(x => x.hasAmount)) { li.name = li.name + ' ' + t; continue; }
+          }
+          {   // a line that starts with a cooking verb is the method, even before any heading
+            const f1 = (t.match(/^[A-Za-z-]+/) || [''])[0].toLowerCase();
+            if (R.ing.length && !R.sawMethodHead && VERBS.has(f1) && t.split(/\s+/).length >= 5 && !/^\d/.test(t) && !parseIngredientLine(t).some(x => x.hasAmount)) { mode = 'afterIng'; i--; continue; }
+          }
+          {   // "and torn into rough pieces": the rest of the previous ingredient
+            const l2 = R.ing[R.ing.length - 1];
+            if (l2 && /^(?:and|or|then|plus|to|with|into|for)\s/.test(t) && !parseIngredientLine(t).some(x => x.hasAmount)) { l2.note = (l2.note ? l2.note + '; ' : '') + t; continue; }
           }
           const items = parseIngredientLine(t);
           if (items.some(x => x.hasAmount) || looksLikeName(t)) { items.forEach(x => R.ing.push(Object.assign(x, { grp: group }))); continue; }
@@ -3050,6 +3080,7 @@ const IMP = (() => {
       return { ing: ingr, steps: stepsM, intro: out.slice(0, heads[0]).filter(Boolean) };
     })();
     let R = multi ? { ing: multi.ing, intro: multi.intro, methodL: [], after: [], sawMethodHead: true } : sections(out);
+    if (R.unclear) warnings.push(R.unclear + ' unreadable stretch' + (R.unclear === 1 ? '' : 'es') + ' in the introduction or notes ' + (R.unclear === 1 ? 'was' : 'were') + ' left out.');
     if (preMeat.length && !multi) R.ing = [].concat(...preMeat.map(l => parseIngredientLine(l))).map(x => Object.assign(x, { grp: 'Meat' })).concat(R.ing);
     if (multi) warnings.push('Read as a recipe in several parts: the ingredients are grouped under their headings, and any method that came with a heading is in the Method under the same heading.');
     if (!R.ing.length && !multi) {
@@ -3074,11 +3105,16 @@ const IMP = (() => {
 
     // steps and trailing non-step paragraphs
     let steps = multi ? multi.steps : buildSteps(methodL);
-    if (!multi && steps.length === 1 && steps[0].length > 250) {   // one long paragraph of method: one step per sentence
-      const parts = steps[0].split(/(?<=[a-z)”"'][.!?])\s+(?=[A-Z\u201C"])/).filter(Boolean), merged = [];
-      parts.forEach(x => { if (merged.length && (merged[merged.length - 1].length < 25 || /\b(?:tsp|tbsp|approx|min|oz|lb|e\.g|i\.e|no)\.$/i.test(merged[merged.length - 1]))) merged[merged.length - 1] += ' ' + x; else merged.push(x); });
-      if (merged.length > 1) steps = merged;
+    if (!multi) for (let q = 0; q < steps.length - 1; q++) if (!/[.!?:;)\u201D"']$/.test(steps[q]) && /^[a-z]/.test(steps[q + 1])) { steps.splice(q, 2, steps[q] + ' ' + steps[q + 1]); q--; }   // a paragraph break in the middle of a sentence
+    if (!multi && steps.length <= 2) {   // the method is one or two long paragraphs: one step per sentence
+      const splitSent = st => {
+        const parts = st.split(/(?<=[a-z)\u201D"'][.!?])\s+(?=[A-Z\u201C"\[])/).filter(Boolean), merged = [];
+        parts.forEach(x => { if (merged.length && (merged[merged.length - 1].length < 25 || /\b(?:tsp|tbsp|approx|min|oz|lb|e\.g|i\.e|no)\.$/i.test(merged[merged.length - 1]))) merged[merged.length - 1] += ' ' + x; else merged.push(x); });
+        return merged;
+      };
+      steps = [].concat(...steps.map(st => st.length > 250 ? splitSent(st) : [st]));
     }
+    { const nu = steps.filter(x => x.indexOf(UNCLEAR) >= 0).length; if (nu) warnings.push(nu + ' step' + (nu === 1 ? ' has' : 's have') + ' a stretch marked ' + UNCLEAR + ': type it in from the photo.'); }
     const trailing = [];
     while (!multi && steps.length > 2) {
       const last = steps[steps.length - 1], first = (last.match(/^[A-Za-z’']+/) || [''])[0];
@@ -3164,7 +3200,7 @@ const IMP = (() => {
     const w = String(str || '').split(/[,;\n]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
     EXTRA_RX = w.length ? new RegExp('\\b(?:' + w.map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'i') : null;
   }
-  return { parse, finish, reKinds, parseIngredientLine, parseNum, kindFor, setMeatExtra, nameFromFile };
+  return { parse, finish, reKinds, parseIngredientLine, parseNum, kindFor, setMeatExtra, nameFromFile, UNCLEAR };
 })();
 /* PARSER END */
 

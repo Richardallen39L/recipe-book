@@ -1,5 +1,13 @@
-Recipe Book v3.34.2 (web, Google Drive)
+Recipe Book v3.35.0 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.35.0
+- Photos: you can now draw SEVERAL boxes ("Which parts of the photo?"), for example one round the ingredients and one round the method, leaving out the introduction and pictures. They are read in the order drawn, each straightened on its own, which matters because the lines in different parts of a curved book page slope differently. Undo last box and Clear boxes are there too. On a test page this took the method from half-lost to every sentence read.
+- Lines the reader cannot trust (very low confidence, or mostly words it does not recognise) are no longer passed on as nonsense: they become [unclear in the photo]. In an introduction or notes they are left out (the warnings say how many); in the ingredients they become a highlighted line; in the method they stay in the step so you can type the missing words from the photo.
+- Specks inside a line are trimmed, and 1% before teaspoon/tablespoon/cup is read as a half.
+- A line starting "Serves 4" is no longer taken for the recipe name (the file name is used instead).
+- A method step that stops mid-sentence is joined to the next paragraph; a method that is one or two long paragraphs is split into one step per sentence.
+- An ingredient continued on the next line ("toasted" / "and torn into rough pieces") is kept as one ingredient, and a line starting with a cooking verb ends the ingredients even with no Method heading.
 
 New in 3.34.2
 - Import of recipes with no Ingredients or Method headings (a magazine or card photo): the ingredient lines are found by their amounts, lines with no amount between them (freshly ground black pepper, Parmesan cheese to serve) stay in the ingredients, and a brand name that wraps onto a second line (190g jar Green Giant / White Asparagus) is kept as one ingredient. "Serves 2" is no longer mistaken for a group heading, which had turned the recipe into a several-part recipe and lost the method.
