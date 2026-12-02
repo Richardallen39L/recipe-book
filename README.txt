@@ -1,5 +1,8 @@
-Recipe Book v3.36.2 (web, Google Drive)
+Recipe Book v3.36.3 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.36.3
+- A saved make can now have its Curing plan set or changed on its own page (Sausages section: weigh-in days, turn days, ready day, with Save plan and Use the recipe's plan). Before this the plan was copied into the make when it was saved and could not be changed afterwards, so a make saved while the recipe's plan was empty had no dates and the Add to Google Calendar button never appeared. Once the plan has dates the button appears and puts them in the calendar "Cheese and Salami". The editor is hidden once events are in the calendar (Remove from calendar first to change the plan).
 
 New in 3.36.2
 - The converter now recognises gal, gals, qt, qts, ltr and ltrs as well as the full words (a recipe in your Sausage tab uses "gal"). Settings > Conversions says that pints, quarts and gallons use UK sizes and that American recipes need the volume rows changed.

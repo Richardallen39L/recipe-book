@@ -276,7 +276,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.36.2';
+const VERSION = '3.36.3';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -1995,6 +1995,11 @@ function sausCardHTML(r0, run) {
     if (saved) { const sm = sausSummary(run); if (sm) h += '<p class="saus-sum"><b>' + e(sm) + '</b></p>'; }
   } else h += '<p class="muted">No sausages added yet.</p>';
   h += '<div class="row-b noprint"><button class="btn small" data-addsaus="1" type="button">+ Add a sausage</button> <button class="btn small" data-addsaus="5" type="button">+ Add 5</button></div>';
+  if (saved && c.saus.length && !c.closed && !c.cal) {   // the plan can be set or changed here: the calendar button appears once it has dates
+    const pl = c.plan || {}, pin = (l, k, ph, w) => '<label class="f" style="display:inline-block;margin-right:8px">' + l + '<input type="text" data-cpl="' + k + '" placeholder="' + ph + '" style="width:' + w + 'px" value="' + e(pl[k] || '') + '"></label>';
+    h += '<div class="row-b noprint" style="display:block"><b>Curing plan</b> <span class="muted">(days counted from the make, ' + e(fmtS(run.start)) + ')</span><br>' + pin('Weigh-in days', 'weigh', '7, 14, 21, 28', 150) + pin('Turn days', 'turn', '1-7, 8-28/2', 130) + pin('Ready day', 'ready', '30', 70) +
+      '<button class="btn small" data-cplsave type="button">Save plan</button> <button class="btn small" data-cplrec type="button">Use the recipe\u2019s plan</button><br><span class="help">For example 7, 14, 21 or 1-7, 8-28/2 or 42; a w means weeks. Once the plan has dates, Add to Google Calendar appears here.</span></div>';
+  }
   if (saved && c.saus.length) {
     h += calPanelHTML(run) + '<div class="row-b noprint">' + (c.closed ? '<span class="muted">Curing finished ' + e(fmtS(c.closed)) + '</span>' : '<button class="btn small danger" data-cclose type="button">Finish curing</button>') + '</div>';
   }
@@ -2027,6 +2032,13 @@ function bindSaus(r0) {
       putRun(run); refresh(); return;
     }
     if (b.dataset.swdel != null) { const s = run.cure.saus[+b.dataset.swdel]; s.w = (s.w || []).filter(y => y.t !== +b.dataset.swt); putRun(run); refresh(); return; }
+    if (b.dataset.cplsave != null || b.dataset.cplrec != null) {
+      const c = ensureCure(run, r0);
+      if (b.dataset.cplrec != null) { const rp = r0.cure_plan || {}; c.plan = { weigh: rp.weigh || '', turn: rp.turn || '', ready: rp.ready || '' }; }
+      else { c.plan = {}; wrap.querySelectorAll('[data-cpl]').forEach(i => { c.plan[i.dataset.cpl] = i.value.trim(); }); }
+      putRun(run); refresh();
+      const n = planEvents(run).length; toast(n ? 'Plan saved: ' + n + ' dates' : 'Plan saved, but it has no dates yet', !n); return;
+    }
     if (b.dataset.cturn != null) { (run.cure.turns = run.cure.turns || []).push(Date.now()); putRun(run); refresh(); return; }
     if (b.dataset.cclose != null) {
       if (!(await confirmBox('<h3>Finish curing?</h3><p>The weights stay in this make; the calendar events still to come are removed.</p>', 'Finish curing'))) return;
