@@ -276,7 +276,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.35.0';
+const VERSION = '3.36.1';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -2667,9 +2667,10 @@ async function submitDraft() {
     try { d.source = (await api('POST', '/api/import/keep', { token: V.imp.token })).source; } catch (e) { toast('The original file was not copied: ' + e.message, true); }
   }
   const body = Object.assign({}, d, { ingredients: d.ingredients.filter(i => i.name.trim() || i.amount != null).map(i => { const c = Object.assign({}, i); delete c._flag; return c; }) });
+  const conv = (S.settings.conv_import !== false && body.collection === 'other') ? convertIngredients(body.ingredients, true) : [];   // typed or imported: grams and ml, the original goes in the note
   try {
     const out = d.id ? await api('PUT', '/api/recipes/' + d.id, body) : await api('POST', '/api/recipes', body);
-    await load(); dirty = false; V.imp = null; V.page = 'recipe'; V.id = out.id; V.edit = false; V.draft = null; delete scaleState[out.id]; V.coll = out.collection || V.coll; if (V.returnTo) { V.stab = V.returnTo; V.returnTo = null; V.page = 'settings'; } render(); toast('Saved');
+    await load(); dirty = false; V.imp = null; V.page = 'recipe'; V.id = out.id; V.edit = false; V.draft = null; delete scaleState[out.id]; V.coll = out.collection || V.coll; if (V.returnTo) { V.stab = V.returnTo; V.returnTo = null; V.page = 'settings'; } render(); toast(conv.length ? 'Saved. ' + plural(conv.length, 'amount') + ' converted to g or ml (the originals are in the notes)' : 'Saved');
   } catch (e) { toast(e.message, true); }
 }
 
@@ -3324,6 +3325,10 @@ async function importText(text, meta) {
     parsed.warnings = (parsed.warnings || []).concat('Read from ' + (meta.img ? 'a photo' : 'a scanned PDF') + ' by text recognition (' + Math.round(meta.ocr.conf) + '% sure overall). Check every amount against the original: the reader often drops a decimal point (2.5 g read as 25 g) and misreads \u00BD, \u00BC and \u00BE.' + (n ? ' The ' + n + ' amount' + (n === 1 ? '' : 's') + ' the reader was unsure of ' + (n === 1 ? 'is' : 'are') + ' highlighted.' : '') + (meta.ocr.note ? ' ' + meta.ocr.note : ''));
   }
   const fin = IMP.finish(parsed, ctx, {});
+  if (S.settings.conv_import !== false && fin.draft.collection === 'other') {   // grams for solids, ml or litres for liquids; the original is kept in the note
+    const ch = convertIngredients(fin.draft.ingredients, true);
+    if (ch.length) { const g = ch.filter(c => c.generic).map(c => c.name); parsed.warnings = (parsed.warnings || []).concat('Converted ' + plural(ch.length, 'amount') + ' to grams or millilitres; each original amount is in the ingredient\u2019s note.' + (g.length ? ' These cups or spoons have no row of their own in Settings \u2192 Conversions, so the general figure was used: ' + g.join(', ') + '.' : '')); }
+  }
   const nm = (fin.draft.name || '').toLowerCase();
   const dupe = nm && [].concat(S.recipes, S.trash || []).some(r => String(r.name || '').toLowerCase() === nm) ? fin.draft.name : '';
   V.page = 'new'; V.draft = fin.draft; dirty = true;
@@ -3776,11 +3781,126 @@ async function newRef() {
   try { const r = await api('POST', '/api/ref_tables', { name: 'New table ' + (S.ref_tables.length + 1), columns: ['Column 1', 'Column 2'], rows: [['', '']], note: '' }); await load(); V.page = 'refs'; V.refTab = r.id; render(); } catch (e) { toast(e.message, true); }
 }
 
+/* ====================== unit conversion: grams for solids, millilitres or litres for liquids ====================== */
+const CONV_WEIGHT = { kg: 1000, oz: 28, lb: 454, tsp: 5, dssp: 10, tbsp: 15, cup: 236, stick: 113 };   // grams in one unit, for a solid with no row of its own in CONV_DENSITY
+const CONV_VOL = { cl: 10, dl: 100, tsp: 5, dssp: 10, tbsp: 15, 'fl oz': 28, cup: 236, pint: 568, quart: 1136, gallon: 4546 };   // millilitres in one unit, for liquids
+const CONV_LIQUIDS = 'water, milk, buttermilk, coconut milk, cream, stock, broth, bouillon, wine, beer, ale, cider, vinegar, juice, oil, sherry, brandy, rum, vodka, whisky, whiskey, gin, liqueur, port, mirin, sake, soy sauce, fish sauce, worcestershire, tabasco, passata, extract, essence';
+// [words in the name (a comma means any of them), grams in a teaspoon, a tablespoon, a cup, a stick]; null = use the general figure
+const CONV_DENSITY = [
+  ['flour', 2.6, 8, 125], ['cornflour, cornstarch, corn starch, arrowroot', 2.7, 8, 128], ['icing sugar, powdered sugar, confectioners sugar', 2.5, 7.5, 120],
+  ['brown sugar, muscovado, demerara', 4.4, 13, 213], ['sugar', 4.2, 12.5, 200], ['salt', 6, 18, 288],
+  ['butter, margarine, ghee, lard, shortening', 4.7, 14, 227, 113], ['peanut butter, almond butter, nut butter', 5.3, 16, 256],
+  ['honey, golden syrup, maple syrup, syrup, treacle, molasses', 7, 21, 340], ['oats, porridge', 2, 6, 90], ['rice', 3.9, 11.5, 185], ['cocoa', 2.7, 8, 85],
+  ['ground almonds, almond flour', 2, 6, 95], ['breadcrumbs', 2, 6, 100],
+  ['cheese, parmesan, cheddar, mozzarella, feta', 2, 6.5, 100], ['cream cheese, mascarpone, ricotta, cottage cheese', 4.8, 14.5, 230],
+  ['yogurt, yoghurt, sour cream, soured cream, creme fraiche, mayonnaise', 5, 15, 245],
+  ['baking powder', 4.6, 14, null], ['bicarbonate, baking soda', 5, 14, 220],
+  ['cumin, paprika, cinnamon, turmeric, cayenne, chilli powder, chili powder, curry powder, mustard powder, nutmeg, allspice, cardamom, garam masala, mixed spice, five spice, ground coriander, ground ginger, black pepper, white pepper, ground pepper', 2.3, 7, null],
+  ['seeds', 3, 9, 150], ['coriander, oregano, thyme, rosemary, basil, sage, mint, parsley, dill, chives, tarragon, herbs', 1.3, 4, 30], ['garlic, ginger', 3, 9, null],
+  ['walnut, pecan, almond, hazelnut, cashew, pistachio, peanut, nuts', 2.6, 8, 125], ['chocolate chip', 3.5, 11, 170], ['raisin, sultana, currant, dried fruit', 3, 9.5, 150],
+  ['lentil, split pea, chickpea, kidney bean, black bean, cannellini, haricot, borlotti, butter bean', 3.5, 11, 190], ['couscous, quinoa', 3.5, 10.5, 170], ['bulgur', 2.7, 8.5, 140], ['coconut', 1.8, 5.5, 85],
+  ['onion', null, null, 160], ['carrot', null, null, 130], ['celery', null, null, 100], ['mushroom', null, null, 70], ['spinach', null, null, 30], ['tomato', null, null, 180],
+  ['potato', null, null, 150], ['peas', null, null, 145], ['sweetcorn, corn', null, null, 165], ['red pepper, green pepper, yellow pepper, bell pepper, capsicum', null, null, 150], ['cabbage', null, null, 70]
+];
+const convDefaultDensity = () => CONV_DENSITY.map(r => ({ match: r[0], tsp: r[1], tbsp: r[2], cup: r[3], stick: r[4] == null ? null : r[4] }));
+const convVol = () => (S && S.settings.conv_vol) || CONV_VOL;
+const convDensRows = () => (S && S.settings.conv_density) || convDefaultDensity();
+const convLiquidWords = () => (S && S.settings.conv_liquids != null) ? S.settings.conv_liquids : CONV_LIQUIDS;
+const convName = n => String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const CONV_UNIT = {
+  g: 'g', gram: 'g', grams: 'g', kg: 'kg', kilo: 'kg', kilos: 'kg', kilogram: 'kg', kilograms: 'kg', oz: 'oz', ounce: 'oz', ounces: 'oz', lb: 'lb', lbs: 'lb', pound: 'lb', pounds: 'lb',
+  ml: 'ml', millilitre: 'ml', millilitres: 'ml', milliliter: 'ml', milliliters: 'ml', l: 'l', litre: 'l', litres: 'l', liter: 'l', liters: 'l', cl: 'cl', dl: 'dl',
+  tsp: 'tsp', tsps: 'tsp', teaspoon: 'tsp', teaspoons: 'tsp', tbsp: 'tbsp', tbsps: 'tbsp', tbs: 'tbsp', tablespoon: 'tbsp', tablespoons: 'tbsp',
+  dssp: 'dssp', dsp: 'dssp', dessertspoon: 'dssp', dessertspoons: 'dssp', cup: 'cup', cups: 'cup', pint: 'pint', pints: 'pint', pt: 'pint', quart: 'quart', quarts: 'quart', gallon: 'gallon', gallons: 'gallon',
+  'fl oz': 'fl oz', floz: 'fl oz', 'fl. oz': 'fl oz', 'fluid ounce': 'fl oz', 'fluid ounces': 'fl oz', stick: 'stick', sticks: 'stick'
+};
+const convUnit = u => CONV_UNIT[String(u || '').trim().toLowerCase().replace(/\.$/, '')] || null;
+const CONV_LABEL = { tsp: ['tsp', 'tsp'], dssp: ['dessertspoon', 'dessertspoons'], tbsp: ['tbsp', 'tbsp'], cup: ['cup', 'cups'], oz: ['oz', 'oz'], lb: ['lb', 'lb'], stick: ['stick', 'sticks'], pint: ['pint', 'pints'], quart: ['quart', 'quarts'], gallon: ['gallon', 'gallons'], 'fl oz': ['fl oz', 'fl oz'], kg: ['kg', 'kg'], cl: ['cl', 'cl'], dl: ['dl', 'dl'] };
+function convFrac(x) {   // 1.5 -> 1½
+  let w = Math.floor(x + 1e-9), f = x - w;
+  if (f > 0.96) { w++; f = 0; }
+  if (f < 0.04) return String(w);
+  const F = [[0.125, '\u215B'], [0.25, '\u00BC'], [1 / 3, '\u2153'], [0.375, '\u215C'], [0.5, '\u00BD'], [0.625, '\u215D'], [2 / 3, '\u2154'], [0.75, '\u00BE'], [0.875, '\u215E']];
+  const m = F.find(p => Math.abs(p[0] - f) < 0.03);
+  return m ? (w ? String(w) : '') + m[1] : String(Math.round(x * 100) / 100);
+}
+function convIsLiquid(nm) {
+  if (/\b(?:powder|cubes?|pots?|granules|paste|cheese|fraiche|sour cream|soured cream|clotted|ice cream|of tartar|bars?|chocolate|biscuits?|bread|cake)\b/.test(nm)) return false;
+  const w = String(convLiquidWords()).split(/[,\n]/).map(x => convName(x).trim()).filter(Boolean).map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return w.length ? new RegExp('\\b(?:' + w.join('|') + ')s?\\b').test(nm) : false;
+}
+function convDens(nm) {   // the row for this ingredient with the longest matching words, or null
+  let best = null, bl = 0;
+  convDensRows().forEach(r => String(r.match || '').split(',').map(x => convName(x).trim()).filter(Boolean).forEach(w => { if (w.length > bl && nm.indexOf(w) >= 0) { best = r; bl = w.length; } }));
+  return best;
+}
+function convTidy(x, round) {
+  if (!round) return Math.round(x * 100) / 100;
+  if (x < 5) return Math.max(0.25, Math.round(x * 4) / 4);
+  if (x < 20) return Math.round(x * 2) / 2;
+  if (x < 50) return Math.round(x);
+  return Math.round(x / 5) * 5;
+}
+function convertIngredient(i, round) {   // {amount, unit, was, generic} for an ingredient given in cups, spoons, ounces and so on, or null when it stays as it is
+  if (i.amount == null || !isFinite(+i.amount) || +i.amount <= 0) return null;
+  const u = convUnit(i.unit); if (!u || u === 'g' || u === 'ml' || u === 'l') return null;
+  const a = +i.amount, nm = convName(i.name), liquid = convIsLiquid(nm), W = Object.assign({}, CONV_WEIGHT, units()), VO = convVol(), d = convDens(nm);
+  let val, out = 'g', generic = false;
+  if (u === 'cl' || u === 'dl') { val = a * (VO[u] || CONV_VOL[u]); out = 'ml'; }
+  else if (u === 'kg') { val = a * 1000; out = liquid ? 'ml' : 'g'; }
+  else if (u === 'oz' || u === 'lb') { val = a * (W[u] || CONV_WEIGHT[u]); out = liquid ? 'ml' : 'g'; }
+  else if (u === 'stick') {
+    if (!/\b(?:butter|margarine|ghee|lard|shortening)\b/.test(nm)) return null;   // a cinnamon stick or a celery stick stays as it is
+    val = a * ((d && d.stick) || W.stick || CONV_WEIGHT.stick);
+  }
+  else if (u === 'pint' || u === 'quart' || u === 'gallon' || u === 'fl oz') { if (!liquid) return null; val = a * (VO[u] || CONV_VOL[u]); out = 'ml'; }
+  else {   // tsp, dssp, tbsp, cup
+    if (liquid) { val = a * (VO[u] || CONV_VOL[u]); out = 'ml'; }
+    else {
+      let per = d ? (d[u] != null ? +d[u] : (u === 'dssp' && d.tsp != null ? +d.tsp * 2 : null)) : null;
+      if (!per) { per = W[u] || CONV_WEIGHT[u]; generic = true; }
+      val = a * per;
+    }
+  }
+  if (!(val > 0)) return null;
+  val = convTidy(val, round);
+  let amount = val, unit = out;
+  if (out === 'ml' && val >= 1000) { amount = Math.round(val / 10) / 100; unit = 'l'; }
+  const lab = CONV_LABEL[u] || [u, u];
+  return { amount, unit, was: convFrac(a) + ' ' + (a > 1 ? lab[1] : lab[0]), generic };
+}
+function convertIngredients(list, doIt) {   // returns what changes; with doIt the ingredients are changed in place and the original amount goes in the note
+  const round = !S || S.settings.conv_round !== false, out = [];
+  (list || []).forEach(i => {
+    const c = convertIngredient(i, round); if (!c) return;
+    out.push({ name: i.name, from: convFrac(+i.amount) + ' ' + String(i.unit || ''), to: c.amount + ' ' + c.unit, generic: c.generic });
+    if (doIt) { i.amount = c.amount; i.unit = c.unit; i.note = i.note ? i.note + '; was ' + c.was : 'was ' + c.was; }
+  });
+  return out;
+}
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+async function convertAllOther() {   // preview, then convert every recipe in Other recipes; each is saved with a History version
+  const plan = S.recipes.filter(r => r.collection === 'other').map(r => ({ r, ch: convertIngredients(r.ingredients, false) })).filter(p => p.ch.length);
+  if (!plan.length) { toast('Nothing to convert: every amount in Other recipes is already in g or ml, or has no unit'); return; }
+  const n = plan.reduce((a, p) => a + p.ch.length, 0), gen = plan.reduce((a, p) => a + p.ch.filter(c => c.generic).length, 0);
+  const rows = plan.map(p => '<tr><td colspan="3"><b>' + esc(p.r.name) + '</b></td></tr>' + p.ch.map(c => '<tr><td style="padding-left:14px">' + esc(c.name) + '</td><td>' + esc(c.from.trim()) + '</td><td>' + (c.generic ? '\u2248 ' : '') + esc(c.to) + '</td></tr>').join('')).join('');
+  const ok = await confirmBox('<h3>Convert ' + plural(n, 'amount') + ' in ' + plural(plan.length, 'recipe') + '?</h3><p>Solids become grams and liquids millilitres (litres from 1000 ml). The original amount is kept in each ingredient\u2019s note (for example \u201Cwas 1\u00BD cups\u201D). Each recipe is saved with a History version, so you can restore it.</p>' +
+    '<div style="max-height:45vh;overflow:auto;border:1px solid var(--line,#ccc);padding:4px 8px"><table>' + rows + '</table></div>' +
+    (gen ? '<p class="help">\u2248 marks a cup or spoon of something that has no row of its own in the tables, so the general figure was used. Check those.</p>' : ''), 'Convert');
+  if (!ok) return;
+  let done = 0;
+  for (const p of plan) {
+    try { const d = clone(p.r); convertIngredients(d.ingredients, true); await api('PUT', '/api/recipes/' + p.r.id, d); done++; } catch (e) { toast(p.r.name + ': ' + e.message, true); }
+  }
+  await load(); render(); toast(plural(done, 'recipe') + ' converted');
+}
+
 /* ====================== settings ====================== */
 function renderSettings() {
   const tg = targets(), un = clone(units()), info = S.info, m = $('#main');
+  Object.keys(CONV_WEIGHT).forEach(k => { if (un[k] == null) un[k] = CONV_WEIGHT[k]; });   // rows from the built-in table that the saved one lacks
   m.innerHTML = `<div class="rhead"><h1>Settings</h1></div>
-  <div class="stabs"><button class="btn" data-stb="org">Organisation</button><button class="btn" data-stb="salt">Salt &amp; Fat</button><button class="btn" data-stb="unk">Unrecognised<span id="unk-count"></span></button><button class="btn" data-stb="flags">Ingredient flags</button><button class="btn" data-stb="meas">Measures</button><button class="btn" data-stb="data">Drive &amp; data</button><button class="btn primary" id="st-save" style="margin-left:auto">Save settings</button></div>
+  <div class="stabs"><button class="btn" data-stb="org">Organisation</button><button class="btn" data-stb="salt">Salt &amp; Fat</button><button class="btn" data-stb="unk">Unrecognised<span id="unk-count"></span></button><button class="btn" data-stb="flags">Ingredient flags</button><button class="btn" data-stb="meas">Conversions</button><button class="btn" data-stb="data">Drive &amp; data</button><button class="btn primary" id="st-save" style="margin-left:auto">Save settings</button></div>
   <div class="stab" data-st="org">
   <div class="card"><h2>New recipes</h2><p class="help">When you save a new recipe, typed or imported, a short wizard walks through each ingredient the app does not know yet and asks for its salt %, fat %, weight and a note. This setting is kept per device.</p><label style="display:flex;align-items:center;gap:8px;text-transform:none;font-weight:400"><input type="checkbox" id="wiz-on" style="width:auto" ${wizOn() ? "checked" : ""}> Ask about new ingredients when I save a new recipe</label></div>
   <div class="card"><h2>Text size</h2><p class="help">Makes the text bigger or smaller on this device only (the tablet and the PC each keep their own choice). Printing always uses the normal size.</p><div class="row-inline" id="ts-row">${TEXT_SIZES.map(t => `<label class="btn ${textSizeKey() === t[0] ? 'on' : ''}" style="cursor:pointer"><input type="radio" name="tsz" value="${t[0]}" ${textSizeKey() === t[0] ? 'checked' : ''} hidden> ${t[1]}</label>`).join('')}</div></div>
@@ -3818,12 +3938,26 @@ function renderSettings() {
     <div style="max-height:460px;overflow:auto;border:1px solid var(--line);border-radius:8px"><table class="edit" id="fl-grid" style="margin:0"></table></div>
     <p><button class="btn small" id="fl-add">＋ Add row</button> <button class="btn small" id="fl-reset">Reset to the built-in list</button></p></div>
   </div><div class="stab" data-st="meas">
-  <div class="card"><h2>Units: weight of one counting unit (g)</h2><p class="help">Used when an amount is given as a count, such as each, clove or slice.</p>
-    <table class="edit" id="cu-grid" style="max-width:420px"></table><p><button class="btn small" id="cu-add">＋ Add unit</button></p></div>
-  <div class="card"><h2>Conversions (grams in one unit)</h2>
-    <p class="help">Used to turn oz, lb, tsp and so on into grams for the salt check and the totals. Units that are not listed here (each, pinch, …) are ignored in the totals.</p>
+  <div class="card"><h2>Convert recipes to grams and millilitres</h2>
+    <p class="help">Solids become grams and liquids millilitres (litres from 1000 ml). Ounces, pounds, cups, spoons, pints and sticks of butter are converted with the tables below, and the original amount is kept in the ingredient\u2019s note (for example \u201Cwas 1\u00BD cups\u201D). Things counted without a unit (4 carrots, 2 cucumbers) are left alone, and so are tins, cloves, bunches and the like. Only the <b>Other recipes</b> tab is converted.</p>
+    <label style="display:flex;align-items:center;gap:8px;text-transform:none;font-weight:400"><input type="checkbox" id="cv-import" style="width:auto" ${S.settings.conv_import === false ? '' : 'checked'}> Convert recipes in Other recipes automatically when I save or import them</label>
+    <label style="display:flex;align-items:center;gap:8px;text-transform:none;font-weight:400"><input type="checkbox" id="cv-round" style="width:auto" ${S.settings.conv_round === false ? '' : 'checked'}> Round converted amounts to tidy figures (a cup of flour is 125 g, not 123.4 g)</label>
+    <p><button class="btn primary" id="cv-all">Convert all recipes in Other recipes\u2026</button> <button class="btn" id="cv-reset">Reset the volumes, ingredient rows and liquid words to the built-in lists</button></p></div>
+  <div class="card"><h2>Weights: grams in one unit (solids)</h2><p class="help">The general figure for a solid. It is also used to turn oz, lb, tsp and so on into grams for the salt check and the totals. A cup or spoon of an ingredient that has its own row further down uses that row instead.</p>
     <table class="edit" id="u-grid" style="max-width:420px"></table>
-    <p><button class="btn small" id="u-add">＋ Add unit</button></p></div>
+    <p><button class="btn small" id="u-add">\uFF0B Add unit</button></p></div>
+  <div class="card"><h2>Volumes: millilitres in one unit (liquids)</h2>
+    <table class="edit" id="cv-vol" style="max-width:420px"></table>
+    <p><button class="btn small" id="cv-vol-add">\uFF0B Add unit</button></p></div>
+  <div class="card"><h2>Cups, spoons and sticks of particular ingredients (grams)</h2>
+    <p class="help">A cup of flour is nothing like a cup of sugar, so these rows give the weight of a teaspoon, a tablespoon, a cup or a stick of one ingredient. Put several words in a row, separated by commas, and the row is used when the ingredient\u2019s name contains any of them (the longest match wins). Leave a box empty to use the general figure above.</p>
+    <table class="edit" id="cv-dens"></table>
+    <p><button class="btn small" id="cv-dens-add">\uFF0B Add row</button></p></div>
+  <div class="card"><h2>Words that mean a liquid</h2>
+    <p class="help">An ingredient whose name contains one of these words is converted to millilitres, not grams. Separate the words with commas. Names that contain powder, cube, paste, cheese or similar words are always treated as solids.</p>
+    <textarea id="cv-liq" rows="4" style="width:100%;max-width:640px">${esc(convLiquidWords())}</textarea></div>
+  <div class="card"><h2>Units: weight of one counting unit (g)</h2><p class="help">Used when an amount is given as a count, such as each, clove or slice. These are left as they are by the conversion.</p>
+    <table class="edit" id="cu-grid" style="max-width:420px"></table><p><button class="btn small" id="cu-add">\uFF0B Add unit</button></p></div>
   </div><div class="stab" data-st="data">
   <div class="card"><h2>Google Drive and your data</h2>
     <p>Your recipes, notes and tables are kept as small files in your Google Drive, in the folder <b>Recipe Book Data</b> (sub-folders <code>recipes</code>, <code>notes</code>, <code>reference</code>, plus <code>files</code> for documents added by Import). This page and the tablet read the same folder, so a change on one shows on the other the next time it syncs. Google Drive keeps earlier versions of every file for 30 days.</p>
@@ -3850,6 +3984,30 @@ function renderSettings() {
   };
   $('#u-grid').onclick = e => { const b = e.target.closest('[data-ud]'); if (b) { delete un[b.dataset.ud]; ug(); } };
   $('#u-add').onclick = () => { un['unit' + (Object.keys(un).length + 1)] = 1; ug(); };
+  let cvVol = clone(convVol()), cvDens = clone(convDensRows());
+  const vg = () => { $('#cv-vol').innerHTML = '<thead><tr><th>Unit</th><th>ml in one unit</th><th></th></tr></thead><tbody>' + Object.keys(cvVol).map(k => `<tr><td><input data-vk="${esc(k)}" value="${esc(k)}"></td><td><input data-vv="${esc(k)}" inputmode="decimal" value="${esc(cvVol[k])}"></td><td><button class="mvb" data-vd="${esc(k)}">\u2715</button></td></tr>`).join('') + '</tbody>'; };
+  const dg = () => { $('#cv-dens').innerHTML = '<thead><tr><th>Words in the name</th><th>g / tsp</th><th>g / tbsp</th><th>g / cup</th><th>g / stick</th><th></th></tr></thead><tbody>' + cvDens.map((r, k) => `<tr><td><textarea data-dk="${k}" data-df="match" rows="2" style="width:300px">${esc(r.match)}</textarea></td>` + ['tsp', 'tbsp', 'cup', 'stick'].map(f => `<td><input data-dk="${k}" data-df="${f}" inputmode="decimal" style="width:62px" value="${r[f] == null ? '' : esc(r[f])}"></td>`).join('') + `<td><button class="mvb" data-dd="${k}">\u2715</button></td></tr>`).join('') + '</tbody>'; };
+  vg(); dg();
+  $('#cv-vol').onchange = e => {
+    const el = e.target;
+    if (el.dataset.vv != null) { const x = parseFloat(String(el.value).replace(',', '.')); if (!isNaN(x)) cvVol[el.dataset.vv] = x; }
+    if (el.dataset.vk != null) { const old = el.dataset.vk, nw = el.value.trim().toLowerCase(); if (nw && nw !== old) { cvVol[nw] = cvVol[old]; delete cvVol[old]; } vg(); }
+  };
+  $('#cv-vol').onclick = e => { const b = e.target.closest('[data-vd]'); if (b) { delete cvVol[b.dataset.vd]; vg(); } };
+  $('#cv-vol-add').onclick = () => { cvVol['unit' + (Object.keys(cvVol).length + 1)] = 1; vg(); };
+  $('#cv-dens').onchange = e => {
+    const el = e.target, k = +el.dataset.dk, f = el.dataset.df; if (isNaN(k) || !cvDens[k]) return;
+    if (f === 'match') cvDens[k].match = el.value.trim();
+    else { const x = parseFloat(String(el.value).replace(',', '.')); cvDens[k][f] = (el.value.trim() === '' || isNaN(x)) ? null : x; }
+  };
+  $('#cv-dens').onclick = e => { const b = e.target.closest('[data-dd]'); if (b) { cvDens.splice(+b.dataset.dd, 1); dg(); } };
+  $('#cv-dens-add').onclick = () => { cvDens.unshift({ match: '', tsp: null, tbsp: null, cup: null, stick: null }); dg(); };
+  $('#cv-reset').onclick = async () => { if (!await confirmBox('<h3>Reset the conversion lists?</h3><p>The volumes, the ingredient rows and the liquid words go back to the built-in lists when you press Save settings. The weights table above is not touched.</p>', 'Reset', true)) return; cvVol = clone(CONV_VOL); cvDens = convDefaultDensity(); $('#cv-liq').value = CONV_LIQUIDS; vg(); dg(); };
+  const convPatch = () => ({ conv_vol: cvVol, conv_density: cvDens.filter(r => String(r.match || '').trim()), conv_liquids: $('#cv-liq').value.trim(), conv_round: $('#cv-round').checked, conv_import: $('#cv-import').checked });
+  $('#cv-all').onclick = async () => {   // the tables on screen are saved first, so the preview uses them
+    try { await api('PUT', '/api/settings', Object.assign({ units: un }, convPatch())); await load(); } catch (e) { toast(e.message, true); return; }
+    await convertAllOther();
+  };
   let flags = clone(upfList());
   const fg = () => { $('#fl-grid').innerHTML = '<thead><tr><th>On</th><th>Words in the name</th><th>Type</th><th>Why it is flagged</th><th>Workaround</th><th></th></tr></thead><tbody>' + flags.map((x, k) => `<tr><td><input type="checkbox" data-fl="${k}" data-ff="on" ${x.on === false ? '' : 'checked'} style="width:auto"></td><td><textarea data-fl="${k}" data-ff="kw" rows="3" style="width:190px">${esc(x.kw || '')}</textarea></td><td><select data-fl="${k}" data-ff="cat">${Object.keys(UPF_CATS).map(c => `<option value="${c}" ${x.cat === c ? 'selected' : ''}>${esc(UPF_CATS[c])}</option>`).join('')}</select></td><td><textarea data-fl="${k}" data-ff="why" rows="3" style="width:230px">${esc(x.why || '')}</textarea></td><td><textarea data-fl="${k}" data-ff="sub" rows="3" style="width:250px">${esc(x.sub || '')}</textarea></td><td><button class="mvb" data-fd="${k}" title="Remove this row">✕</button></td></tr>`).join('') + '</tbody>'; };
   fg();
@@ -3878,7 +4036,7 @@ function renderSettings() {
     const ft = { low: fl, high: fh, tabs: {} };
     $$('.f-tl').forEach(el => { const tab = el.dataset.tab, lo = el.value.trim(), hi = $('.f-th[data-tab="' + tab + '"]').value.trim(); if (lo !== '' || hi !== '') ft.tabs[tab] = [lo === '' ? null : +lo, hi === '' ? null : +hi]; });
     const cleanNorms = norms.filter(n => n.match && (n.salt != null || n.each != null || n.fat != null || n.liquid != null));
-    try { await api('PUT', '/api/settings', { salt_targets: { fresh: [f0, f1], cured: [c0, c1] }, units: un, salt_targets_other: ot, fat_targets: ft, ingredient_norms: cleanNorms, norms_version: NORMS_VERSION, meat_words_extra: $('#mw-extra').value.trim(), count_units: cu, upf_flags: flags.filter(x => String(x.kw || '').trim()) }); await load(); render(); toast('Settings saved'); } catch (e) { toast(e.message, true); }
+    try { await api('PUT', '/api/settings', Object.assign(convPatch(), { salt_targets: { fresh: [f0, f1], cured: [c0, c1] }, units: un, salt_targets_other: ot, fat_targets: ft, ingredient_norms: cleanNorms, norms_version: NORMS_VERSION, meat_words_extra: $('#mw-extra').value.trim(), count_units: cu, upf_flags: flags.filter(x => String(x.kw || '').trim()) })); await load(); render(); toast('Settings saved'); } catch (e) { toast(e.message, true); }
   };
   drawTabsCard(); drawCatsCard();
   const stNow = () => { const e = $('#sync-now-state'); if (e) e.textContent = ($('#sync') || {}).textContent || ''; }; stNow();

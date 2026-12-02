@@ -1,5 +1,14 @@
-Recipe Book v3.35.0 (web, Google Drive)
+Recipe Book v3.36.1 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.36.1
+- A recipe in Other recipes is now converted to grams and millilitres whenever you save it, whether you typed it, imported it or edited it (the tick box in Settings > Conversions, on by default, turns this off). The original amounts go in the ingredient notes ("was 1 1/2 cups"), and the Saved message says how many amounts were converted. A recipe saved earlier in cups and spoons is converted the next time you save it, or all at once with the Convert all button.
+
+New in 3.36.0
+- Settings has a Conversions tab (the old Measures tab). Solids go in grams and liquids in millilitres (litres from 1000 ml). Ounces, pounds, kilograms, cups, spoons, dessertspoons, pints, quarts, gallons, fl oz, cl, dl and sticks of butter are converted, and the original amount is added to the ingredient's note ("was 1 1/2 cups"). Amounts with no unit (4 carrots), and tins, cloves, bunches and the like, are left alone. A stick of cinnamon or celery is not touched; a stick of butter is 113 g.
+- "Convert all recipes in Other recipes..." shows what will change (recipe, ingredient, old amount, new amount) before anything is saved, and each recipe is saved with a History version so it can be restored. Only the Other recipes tab is converted.
+- A recipe imported into Other recipes is converted automatically (switch it off with the tick box), and the import screen says how many amounts were converted.
+- The tables are all editable: weights (grams in one unit; your table is the starting point and the rows you already had are kept), volumes (ml in one unit), and a new table of cups, spoons and sticks of particular ingredients (a cup of flour is 125 g, a cup of sugar 200 g, a cup of butter 227 g...) with the general figures used for anything without a row. A list of words decides what is a liquid. Converted amounts are rounded to tidy figures (switch off in the same tab). Cups or spoons that had to use the general figure are marked with an approximately-equals sign in the preview.
 
 New in 3.35.0
 - Photos: you can now draw SEVERAL boxes ("Which parts of the photo?"), for example one round the ingredients and one round the method, leaving out the introduction and pictures. They are read in the order drawn, each straightened on its own, which matters because the lines in different parts of a curved book page slope differently. Undo last box and Clear boxes are there too. On a test page this took the method from half-lost to every sentence read.
