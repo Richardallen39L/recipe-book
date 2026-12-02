@@ -1,5 +1,8 @@
-Recipe Book v3.36.1 (web, Google Drive)
+Recipe Book v3.36.2 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 3.36.2
+- The converter now recognises gal, gals, qt, qts, ltr and ltrs as well as the full words (a recipe in your Sausage tab uses "gal"). Settings > Conversions says that pints, quarts and gallons use UK sizes and that American recipes need the volume rows changed.
 
 New in 3.36.1
 - A recipe in Other recipes is now converted to grams and millilitres whenever you save it, whether you typed it, imported it or edited it (the tick box in Settings > Conversions, on by default, turns this off). The original amounts go in the ingredient notes ("was 1 1/2 cups"), and the Saved message says how many amounts were converted. A recipe saved earlier in cups and spoons is converted the next time you save it, or all at once with the Convert all button.

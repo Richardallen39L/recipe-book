@@ -276,7 +276,7 @@ const SR = () => S.recipes.filter(r => collOf(r) === 'sausage');
 const scaleState = {};      // per-recipe scaling, kept in memory only
 let dirty = false;
 
-const VERSION = '3.36.1';
+const VERSION = '3.36.2';
 const CFG=window.RECIPE_CFG||{clientId:''};
 const dev=(location.hash.match(/dev=(\w+)/)||[])[1]||'main';
 const SimDrive={async _w(){if(localStorage.getItem('sim:offline'))throw new Error('offline');await new Promise(r=>setTimeout(r,20))},
@@ -3811,7 +3811,7 @@ const CONV_UNIT = {
   g: 'g', gram: 'g', grams: 'g', kg: 'kg', kilo: 'kg', kilos: 'kg', kilogram: 'kg', kilograms: 'kg', oz: 'oz', ounce: 'oz', ounces: 'oz', lb: 'lb', lbs: 'lb', pound: 'lb', pounds: 'lb',
   ml: 'ml', millilitre: 'ml', millilitres: 'ml', milliliter: 'ml', milliliters: 'ml', l: 'l', litre: 'l', litres: 'l', liter: 'l', liters: 'l', cl: 'cl', dl: 'dl',
   tsp: 'tsp', tsps: 'tsp', teaspoon: 'tsp', teaspoons: 'tsp', tbsp: 'tbsp', tbsps: 'tbsp', tbs: 'tbsp', tablespoon: 'tbsp', tablespoons: 'tbsp',
-  dssp: 'dssp', dsp: 'dssp', dessertspoon: 'dssp', dessertspoons: 'dssp', cup: 'cup', cups: 'cup', pint: 'pint', pints: 'pint', pt: 'pint', quart: 'quart', quarts: 'quart', gallon: 'gallon', gallons: 'gallon',
+  dssp: 'dssp', dsp: 'dssp', dessertspoon: 'dssp', dessertspoons: 'dssp', cup: 'cup', cups: 'cup', pint: 'pint', pints: 'pint', pt: 'pint', quart: 'quart', quarts: 'quart', qt: 'quart', qts: 'quart', gallon: 'gallon', gallons: 'gallon', gal: 'gallon', gals: 'gallon', ltr: 'l', ltrs: 'l',
   'fl oz': 'fl oz', floz: 'fl oz', 'fl. oz': 'fl oz', 'fluid ounce': 'fl oz', 'fluid ounces': 'fl oz', stick: 'stick', sticks: 'stick'
 };
 const convUnit = u => CONV_UNIT[String(u || '').trim().toLowerCase().replace(/\.$/, '')] || null;
@@ -3947,6 +3947,7 @@ function renderSettings() {
     <table class="edit" id="u-grid" style="max-width:420px"></table>
     <p><button class="btn small" id="u-add">\uFF0B Add unit</button></p></div>
   <div class="card"><h2>Volumes: millilitres in one unit (liquids)</h2>
+    <p class="help">Pints, quarts and gallons here are the UK sizes (568, 1136 and 4546 ml). American recipes use smaller ones (473, 946 and 3785 ml), so change these rows if that is what you cook from.</p>
     <table class="edit" id="cv-vol" style="max-width:420px"></table>
     <p><button class="btn small" id="cv-vol-add">\uFF0B Add unit</button></p></div>
   <div class="card"><h2>Cups, spoons and sticks of particular ingredients (grams)</h2>
