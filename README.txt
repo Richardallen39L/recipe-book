@@ -1,5 +1,8 @@
-Recipe Book v3.36.3 (web, Google Drive)
+Recipe Book v4.0.0 (web, Google Drive)
 Upload the files in this folder to your GitHub Pages repo (replace the old ones).
+
+New in 4.0.0
+- Baseline release. No functional changes from 3.36.3: this is the full, consolidated build, re-baselined at version 4.0.0 (app header, service worker cache name and this README). Everything in 3.x below is included.
 
 New in 3.36.3
 - A saved make can now have its Curing plan set or changed on its own page (Sausages section: weigh-in days, turn days, ready day, with Save plan and Use the recipe's plan). Before this the plan was copied into the make when it was saved and could not be changed afterwards, so a make saved while the recipe's plan was empty had no dates and the Add to Google Calendar button never appeared. Once the plan has dates the button appears and puts them in the calendar "Cheese and Salami". The editor is hidden once events are in the calendar (Remove from calendar first to change the plan).
